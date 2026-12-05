@@ -42,15 +42,15 @@ Exposure brightens what the film reflects. The defaults are as designed; the
 
 ## Download
 
-**[v0.1.0](https://github.com/stoatworks-labs/bubble/releases/tag/v0.1.0)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.1.1](https://github.com/stoatworks-labs/bubble/releases/tag/v0.1.1)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`bubble-0.1.0-macos-universal.dmg`](https://github.com/stoatworks-labs/bubble/releases/download/v0.1.0/bubble-0.1.0-macos-universal.dmg) | 267 KB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`bubble-macos-universal.zip`](https://github.com/stoatworks-labs/bubble/releases/latest/download/bubble-macos-universal.zip) | 226 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`bubble-0.1.1-macos-universal.dmg`](https://github.com/stoatworks-labs/bubble/releases/download/v0.1.1/bubble-0.1.1-macos-universal.dmg) | 315 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`bubble-macos-universal.zip`](https://github.com/stoatworks-labs/bubble/releases/latest/download/bubble-macos-universal.zip) | 267 KB |
 
 </details>
 
@@ -59,8 +59,8 @@ Exposure brightens what the film reflects. The defaults are as designed; the
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`bubble-0.1.0-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/bubble/releases/download/v0.1.0/bubble-0.1.0-windows-x86_64-setup.exe) | 267 KB |
-| x64 · .zip archive | [`bubble-windows-x86_64.zip`](https://github.com/stoatworks-labs/bubble/releases/latest/download/bubble-windows-x86_64.zip) | 140 KB |
+| x64 · .exe installer | [`bubble-0.1.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/bubble/releases/download/v0.1.1/bubble-0.1.1-windows-x86_64-setup.exe) | 291 KB |
+| x64 · .zip archive | [`bubble-windows-x86_64.zip`](https://github.com/stoatworks-labs/bubble/releases/latest/download/bubble-windows-x86_64.zip) | 166 KB |
 
 </details>
 
