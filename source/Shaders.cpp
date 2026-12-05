@@ -135,7 +135,7 @@ uniform ivec2 Size;
 uniform float Exposure;
 uniform float MixAmount;
 uniform int AlphaModel;       // 0 the plugin; 1 the clip's alpha passed through
-uniform int Premultiply;      // 1 the plugin; 0 the clip's straight colour
+uniform int InputModel;       // 0 the plugin: premultiplied in and out; 1 read and written straight; 2 not weighted by alpha
 uniform int ClampOn;          // 1 the plugin; 0 the clip's NaN and range not tamed
 out vec4 FragColor;
 
@@ -227,13 +227,23 @@ void main()
 		FragColor = src;
 		return;
 	}
+	// Tamed: NaN to 0, the range to 0..1, and colour no more than alpha (a
+	// valid premultiplied pixel: colour under alpha 0 is not there).
 	if( ClampOn == 1 )
-		src = tame( src );
-	vec3 lin = toLinear( src.rgb );
+	{
+		src     = tame( src );
+		src.rgb = InputModel == 1 ? src.rgb : min( src.rgb, vec3( src.a ) );
+	}
+	// Resolume hands an effect premultiplied colour and reads its output
+	// premultiplied: the clip's straight colour is src.rgb / a, linearised,
+	// then weighted by a again, so a soft edge reflects as much light per
+	// unit of coverage as the clip's body.
+	float a       = clamp( src.a, 0.0, 1.0 );
+	vec3 straight = InputModel == 1 ? src.rgb : ( a > 0.0 ? src.rgb / a : vec3( 0.0 ) );
+	vec3 lin      = toLinear( straight );
 	if( ClampOn == 1 )
 		lin = clamp( lin, 0.0, 1.0 );
-	float a = clamp( src.a, 0.0, 1.0 );
-	if( Premultiply == 1 )
+	if( InputModel != 2 )
 		lin *= a;
 
 	vec2 X    = ( vec2( at ) + 0.5 ) / vec2( Size );
@@ -249,7 +259,8 @@ void main()
 	float outA = AlphaModel == 1 ? a : 1.0;
 	float m    = min( MixAmount, 1.0 );
 	float mixA = a * ( 1.0 - m ) + outA * m;
-	vec3 mixC  = ( src.rgb * a * ( 1.0 - m ) + rgb * outA * m ) / max( mixA, 1e-30 );
+	vec3 mixC  = InputModel == 1 ? ( src.rgb * a * ( 1.0 - m ) + rgb * outA * m ) / max( mixA, 1e-30 )
+	                             : src.rgb * ( 1.0 - m ) + rgb * outA * m;
 	FragColor  = vec4( mixC, mixA );
 }
 )";

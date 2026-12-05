@@ -382,6 +382,12 @@ bool startRig( Rig& rig, int w, int h, const Perturb& perturb, const Floats* pic
 	if( !rig.Init( w, h, picture ) )
 		return false;
 	rig.plugin.HooksForTest() = perturb;
+	// The checks that compare pictures bit for bit run every step that is
+	// due: the governor folds steps only when the GPU's timer says the
+	// advection is over budget, which on the software renderer it always is.
+	// --governor checks it, with the step's cost injected (forceStepMs).
+	if( perturb.forceStepMs < 0.0 )
+		rig.plugin.HooksForTest().governor = false;
 	defaults( rig );
 	return true;
 }
@@ -1630,9 +1636,9 @@ int runRefill( const Perturb& perturb )
 //===========================================================================
 int runAlpha( const Perturb& perturb )
 {
-	std::printf( "\n=== alpha: output alpha = mix( a, 1, Mix ) (the film is an opaque reflection); the clip is reflected premultiplied, so white\n"
-	             "    under alpha 0 changes nothing; Mix 0 hands the clip through; Mix 0.5 mixes premultiplied; a 500 nm film, every pixel's colour\n"
-	             "    against Exposure x tint x the clip's linear light x alpha\n" );
+	std::printf( "\n=== alpha: Resolume hands an effect PREMULTIPLIED colour and reads its output premultiplied. Output alpha = mix( a, 1, Mix )\n"
+	             "    (the film is an opaque reflection); white under alpha 0 changes nothing; Mix 0 hands the clip through; Mix 0.5 is the\n"
+	             "    premultiplied mix; a 500 nm film, every pixel's colour against Exposure x tint x the clip's straight linear light x alpha\n" );
 	for( const Raster& raster : kRasters )
 	{
 		const int w = raster.w, h = raster.h;
@@ -1649,7 +1655,14 @@ int runAlpha( const Perturb& perturb )
 					white[ p + 3 ] = black[ p + 3 ] = 0.0f;
 				}
 				else
-					white[ p + 3 ] = black[ p + 3 ] = std::round( 255.0f * ( 2.0f * x / w - 1.0f ) ) / 255.0f;
+				{
+					// Premultiplied, as Resolume hands it over: the look card's
+					// straight colour times alpha.
+					const float a  = std::round( 255.0f * ( 2.0f * x / w - 1.0f ) ) / 255.0f;
+					white[ p + 3 ] = black[ p + 3 ] = a;
+					for( int c = 0; c < 3; ++c )
+						white[ p + c ] = black[ p + c ] = look[ p + c ] * a;
+				}
 			}
 		Rig rw, rb;
 		if( !startRig( rw, w, h, perturb, &white ) || !startRig( rb, w, h, perturb, &black ) )
@@ -1684,9 +1697,12 @@ int runAlpha( const Perturb& perturb )
 		for( size_t p = 0; p < white.size() / 4; ++p )
 		{
 			const double a = white[ 4 * p + 3 ];
+			if( a <= 0.0 )
+				continue;// reflects nothing: the white is not there
 			for( int c = 0; c < 3; ++c )
 			{
-				const double clip = linearOf( white[ 4 * p + c ] ) * a;
+				// The straight colour, the look card's, linearised, times alpha.
+				const double clip = linearOf( look[ 4 * p + c ] ) * a;
 				const double want = unit.want[ c ] * clip, tol = unit.tol[ c ] * clip + 1e-9;
 				colour            = worse( colour, std::fabs( linearOf( mixed[ 0 ][ 4 * p + c ] ) - want ) / tol );
 			}
@@ -1701,7 +1717,12 @@ int runAlpha( const Perturb& perturb )
 			const double a = white[ 4 * p + 3 ];
 			for( int c = 0; c < 3; ++c )
 			{
-				const double want = ( white[ 4 * p + c ] * a * 0.5 + mixed[ 0 ][ 4 * p + c ] * 0.5 ) / ( a * 0.5 + 0.5 );
+				// Premultiplied in, premultiplied out: half the clip and half the
+				// opaque reflection. Pixels under alpha 0 hold white that is
+				// not there (an invalid premultiplied pixel): skip them.
+				if( a <= 0.0 )
+					continue;
+				const double want = white[ 4 * p + c ] * 0.5 + mixed[ 0 ][ 4 * p + c ] * 0.5;
 				worstMix          = worse( worstMix, std::fabs( mixed[ 1 ][ 4 * p + c ] - want ) );
 			}
 		}
@@ -1718,77 +1739,222 @@ int runAlpha( const Perturb& perturb )
 //===========================================================================
 // --glstate
 //===========================================================================
+/// A host's own GL state, every piece the plugin touches: set by Dirty, read
+/// back and compared by Wrong.
+struct HostState
+{
+	GLuint vao = 0, buffer = 0, unpack = 0, pack = 0, readFBO = 0, readTexture = 0, renderbuffer = 0, program = 0;
+	GLuint textures[ 4 ] = {};
+	GLuint drawFBO = 0;
+	int w = 0, h = 0;
+
+	bool Create( GLuint draw, int width, int height )
+	{
+		drawFBO = draw;
+		w       = width;
+		h       = height;
+		glGenVertexArrays( 1, &vao );
+		glGenBuffers( 1, &buffer );
+		glGenBuffers( 1, &unpack );
+		glGenBuffers( 1, &pack );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpack );
+		glBufferData( GL_PIXEL_UNPACK_BUFFER, 64, nullptr, GL_STREAM_DRAW );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, pack );
+		glBufferData( GL_PIXEL_PACK_BUFFER, 64, nullptr, GL_STREAM_READ );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
+		glGenTextures( 4, textures );
+		for( GLuint t : textures )
+		{
+			glBindTexture( GL_TEXTURE_2D, t );
+			glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr );
+		}
+		glBindTexture( GL_TEXTURE_2D, 0 );
+		readTexture = makeTexture( 4, 4, nullptr );
+		glGenFramebuffers( 1, &readFBO );
+		glBindFramebuffer( GL_FRAMEBUFFER, readFBO );
+		glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, readTexture, 0 );
+		glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+		glGenRenderbuffers( 1, &renderbuffer );
+		glBindRenderbuffer( GL_RENDERBUFFER, renderbuffer );
+		glRenderbufferStorage( GL_RENDERBUFFER, GL_RGBA8, 4, 4 );
+		glBindRenderbuffer( GL_RENDERBUFFER, 0 );
+		const char* vs = "#version 410 core\nvoid main() { gl_Position = vec4( 0.0 ); }\n";
+		const char* fs = "#version 410 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n";
+		const GLuint v = glCreateShader( GL_VERTEX_SHADER ), f = glCreateShader( GL_FRAGMENT_SHADER );
+		glShaderSource( v, 1, &vs, nullptr );
+		glShaderSource( f, 1, &fs, nullptr );
+		glCompileShader( v );
+		glCompileShader( f );
+		program = glCreateProgram();
+		glAttachShader( program, v );
+		glAttachShader( program, f );
+		glLinkProgram( program );
+		glDeleteShader( v );
+		glDeleteShader( f );
+		GLint linked = 0;
+		glGetProgramiv( program, GL_LINK_STATUS, &linked );
+		return linked == GL_TRUE && glGetError() == GL_NO_ERROR;
+	}
+
+	void Dirty() const
+	{
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, drawFBO );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, readFBO );
+		glBindRenderbuffer( GL_RENDERBUFFER, renderbuffer );
+		glViewport( 3, 5, w - 7, h - 9 );
+		glEnable( GL_BLEND );
+		glBlendFuncSeparate( GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ZERO );
+		glBlendEquationSeparate( GL_FUNC_REVERSE_SUBTRACT, GL_MAX );
+		glClearColor( 0.1f, 0.2f, 0.3f, 0.4f );
+		glUseProgram( program );
+		glBindVertexArray( vao );
+		glBindBuffer( GL_ARRAY_BUFFER, buffer );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpack );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, pack );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 1 );
+		glPixelStorei( GL_UNPACK_ROW_LENGTH, 7 );
+		glPixelStorei( GL_PACK_ALIGNMENT, 2 );
+		glPixelStorei( GL_PACK_ROW_LENGTH, 5 );
+		for( int unit = 0; unit < 4; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, textures[ unit ] );
+		}
+		glActiveTexture( GL_TEXTURE3 );
+	}
+
+	/// The number of things not as Dirty left them, GL errors included.
+	int Wrong() const
+	{
+		GLint vp[ 4 ], src = 0, dst = 0, srcA = 0, dstA = 0, eqRGB = 0, eqA = 0, va = 0, ab = 0, at = 0, ub = 0, ua = 0, url = 0, pb = 0, pa = 0,
+		                    prl = 0, draw = 0, read = 0, rb = 0, prog = 0;
+		GLfloat cc[ 4 ];
+		glGetIntegerv( GL_VIEWPORT, vp );
+		glGetIntegerv( GL_BLEND_SRC_RGB, &src );
+		glGetIntegerv( GL_BLEND_DST_RGB, &dst );
+		glGetIntegerv( GL_BLEND_SRC_ALPHA, &srcA );
+		glGetIntegerv( GL_BLEND_DST_ALPHA, &dstA );
+		glGetIntegerv( GL_BLEND_EQUATION_RGB, &eqRGB );
+		glGetIntegerv( GL_BLEND_EQUATION_ALPHA, &eqA );
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, cc );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &va );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &ab );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, &at );
+		glGetIntegerv( GL_PIXEL_UNPACK_BUFFER_BINDING, &ub );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, &ua );
+		glGetIntegerv( GL_UNPACK_ROW_LENGTH, &url );
+		glGetIntegerv( GL_PIXEL_PACK_BUFFER_BINDING, &pb );
+		glGetIntegerv( GL_PACK_ALIGNMENT, &pa );
+		glGetIntegerv( GL_PACK_ROW_LENGTH, &prl );
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &draw );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &read );
+		glGetIntegerv( GL_RENDERBUFFER_BINDING, &rb );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &prog );
+		int wrong = 0;
+		wrong += vp[ 0 ] != 3 || vp[ 1 ] != 5 || vp[ 2 ] != w - 7 || vp[ 3 ] != h - 9;
+		wrong += !glIsEnabled( GL_BLEND ) || src != GL_SRC_ALPHA || dst != GL_ONE || srcA != GL_ONE || dstA != GL_ZERO;
+		wrong += eqRGB != GL_FUNC_REVERSE_SUBTRACT || eqA != GL_MAX;
+		wrong += cc[ 0 ] != 0.1f || cc[ 1 ] != 0.2f || cc[ 2 ] != 0.3f || cc[ 3 ] != 0.4f;
+		wrong += va != static_cast< GLint >( vao ) || ab != static_cast< GLint >( buffer ) || at != GL_TEXTURE3;
+		wrong += ub != static_cast< GLint >( unpack ) || ua != 1 || url != 7;
+		wrong += pb != static_cast< GLint >( pack ) || pa != 2 || prl != 5;
+		wrong += draw != static_cast< GLint >( drawFBO ) || read != static_cast< GLint >( readFBO ) || rb != static_cast< GLint >( renderbuffer );
+		wrong += prog != static_cast< GLint >( program );
+		for( int unit = 0; unit < 4; ++unit )
+		{
+			GLint t = 0;
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &t );
+			wrong += t != static_cast< GLint >( textures[ unit ] );
+		}
+		glActiveTexture( static_cast< GLenum >( at ) );
+		wrong += glGetError() != GL_NO_ERROR;
+		return wrong;
+	}
+
+	/// Back to the defaults the rest of the harness expects, and freed.
+	void Release()
+	{
+		glUseProgram( 0 );
+		glBindVertexArray( 0 );
+		glBindBuffer( GL_ARRAY_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
+		glPixelStorei( GL_UNPACK_ROW_LENGTH, 0 );
+		glPixelStorei( GL_PACK_ALIGNMENT, 4 );
+		glPixelStorei( GL_PACK_ROW_LENGTH, 0 );
+		glDisable( GL_BLEND );
+		glBlendEquationSeparate( GL_FUNC_ADD, GL_FUNC_ADD );
+		glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+		glBindRenderbuffer( GL_RENDERBUFFER, 0 );
+		for( int unit = 3; unit >= 0; --unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+		}
+		glDeleteProgram( program );
+		glDeleteVertexArrays( 1, &vao );
+		glDeleteBuffers( 1, &buffer );
+		glDeleteBuffers( 1, &unpack );
+		glDeleteBuffers( 1, &pack );
+		glDeleteTextures( 4, textures );
+		glDeleteFramebuffers( 1, &readFBO );
+		glDeleteTextures( 1, &readTexture );
+		glDeleteRenderbuffers( 1, &renderbuffer );
+	}
+};
+
 int runGLState( const Perturb& perturb )
 {
-	std::printf( "\n=== glstate: the host's GL state comes back as it was handed over (stirring on, so the advection passes run too)\n" );
+	std::printf( "\n=== glstate: the host's GL state comes back as it was handed over, from InitGL, ProcessOpenGL (stirring on, so the advection\n"
+	             "    passes run too) and DeInitGL: viewport, blend function and equation, clear colour, program, vertex array, array buffer,\n"
+	             "    the 2D texture on units 0-3 and the active unit, draw and read framebuffers, renderbuffer, pixel pack and unpack buffers and store\n" );
 	for( const Raster& raster : kRasters )
 	{
 		Rig rig;
 		if( !startRig( rig, raster.w, raster.h, perturb ) )
 			return 1;
 		stirred( rig );
-		GLuint vao = 0, buffer = 0, unpack = 0;
-		glGenVertexArrays( 1, &vao );
-		glGenBuffers( 1, &buffer );
-		glGenBuffers( 1, &unpack );
-		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpack );
-		glBufferData( GL_PIXEL_UNPACK_BUFFER, 64, nullptr, GL_STREAM_DRAW );
-		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		HostState host;
+		if( !host.Create( rig.outputFBO, raster.w, raster.h ) )
+		{
+			Check( false, "could not build the host's own GL state" );
+			return Verdict();
+		}
 		int wrong = 0;
 		for( int frame = 0; frame < 3; ++frame )
 		{
 			rig.plugin.SetTime( frame / 60.0 );
-			glBindFramebuffer( GL_FRAMEBUFFER, rig.outputFBO );
-			glViewport( 3, 5, raster.w - 7, raster.h - 9 );
-			glEnable( GL_BLEND );
-			glBlendFuncSeparate( GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ZERO );
-			glClearColor( 0.1f, 0.2f, 0.3f, 0.4f );
-			glBindVertexArray( vao );
-			glBindBuffer( GL_ARRAY_BUFFER, buffer );
-			glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpack );
-			glPixelStorei( GL_UNPACK_ALIGNMENT, 1 );
-			glPixelStorei( GL_UNPACK_ROW_LENGTH, 7 );
-			glActiveTexture( GL_TEXTURE3 );
+			host.Dirty();
 			if( rig.plugin.ProcessOpenGL( &rig.process ) != FF_SUCCESS )
 				return 1;
-			GLint vp[ 4 ], src = 0, dst = 0, srcA = 0, dstA = 0, va = 0, ab = 0, at = 0, ub = 0, ua = 0, url = 0, fb = 0, prog = 0;
-			GLfloat cc[ 4 ];
-			glGetIntegerv( GL_VIEWPORT, vp );
-			glGetIntegerv( GL_BLEND_SRC_RGB, &src );
-			glGetIntegerv( GL_BLEND_DST_RGB, &dst );
-			glGetIntegerv( GL_BLEND_SRC_ALPHA, &srcA );
-			glGetIntegerv( GL_BLEND_DST_ALPHA, &dstA );
-			glGetFloatv( GL_COLOR_CLEAR_VALUE, cc );
-			glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &va );
-			glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &ab );
-			glGetIntegerv( GL_ACTIVE_TEXTURE, &at );
-			glGetIntegerv( GL_PIXEL_UNPACK_BUFFER_BINDING, &ub );
-			glGetIntegerv( GL_UNPACK_ALIGNMENT, &ua );
-			glGetIntegerv( GL_UNPACK_ROW_LENGTH, &url );
-			glGetIntegerv( GL_FRAMEBUFFER_BINDING, &fb );
-			glGetIntegerv( GL_CURRENT_PROGRAM, &prog );
-			wrong += vp[ 0 ] != 3 || vp[ 1 ] != 5 || vp[ 2 ] != raster.w - 7 || vp[ 3 ] != raster.h - 9;
-			wrong += !glIsEnabled( GL_BLEND ) || src != GL_SRC_ALPHA || dst != GL_ONE || srcA != GL_ONE || dstA != GL_ZERO;
-			wrong += cc[ 0 ] != 0.1f || cc[ 1 ] != 0.2f || cc[ 2 ] != 0.3f || cc[ 3 ] != 0.4f;
-			wrong += va != static_cast< GLint >( vao ) || ab != static_cast< GLint >( buffer ) || at != GL_TEXTURE3;
-			wrong += ub != static_cast< GLint >( unpack ) || ua != 1 || url != 7;
-			wrong += fb != static_cast< GLint >( rig.outputFBO ) || prog != 0;
-			wrong += glGetError() != GL_NO_ERROR;
-			glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
-			glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
-			glPixelStorei( GL_UNPACK_ROW_LENGTH, 0 );
+			wrong += host.Wrong();
 		}
 		const int64_t steps = rig.plugin.StepsRun();
-		glBindVertexArray( 0 );
-		glDisable( GL_BLEND );
-		glActiveTexture( GL_TEXTURE0 );
-		glDeleteVertexArrays( 1, &vao );
-		glDeleteBuffers( 1, &buffer );
-		glDeleteBuffers( 1, &unpack );
-		Check( wrong == 0 && steps > 0,
-		       fmt( "%4dx%-4d three frames (%lld advection steps among them) with a host viewport, blend, clear colour, vertex array, buffer, texture "
-		            "unit and pixel-unpack buffer and store of its own: %d things not put back (the host's framebuffer bound, no program), GL errors included",
-		            raster.w, raster.h, static_cast< long long >( steps ), wrong ) );
+
+		// InitGL and DeInitGL on an instance of their own, with the host's
+		// vertex array bound (compiling and building through ffglex leaves 0).
+		int wrongInit = 0, wrongDeinit = 0;
+		{
+			BubblePlugin other;
+			other.HooksForTest()        = perturb;
+			FFGLViewportStruct viewport = {};
+			viewport.width              = static_cast< FFUInt32 >( raster.w );
+			viewport.height             = static_cast< FFUInt32 >( raster.h );
+			host.Dirty();
+			const FFResult init = other.InitGL( &viewport );
+			wrongInit           = host.Wrong() + ( init != FF_SUCCESS );
+			host.Dirty();
+			other.DeInitGL();
+			wrongDeinit = host.Wrong();
+		}
+		host.Release();
+		Check( wrong == 0 && wrongInit == 0 && wrongDeinit == 0 && steps > 0,
+		       fmt( "%4dx%-4d three frames (%lld advection steps among them), then InitGL and DeInitGL, each under a host state of its own: %d, %d and %d "
+		            "things not put back (GL errors included)",
+		            raster.w, raster.h, static_cast< long long >( steps ), wrong, wrongInit, wrongDeinit ) );
 	}
 	return Verdict();
 }
@@ -1872,6 +2038,181 @@ int runRobust( const Perturb& perturb )
 }
 
 //===========================================================================
+// --construct: the constructor touches nothing; the log folder is made
+// without a shell
+//===========================================================================
+int runConstruct( const Perturb& perturb )
+{
+	std::printf( "\n=== construct: the first constructor in this process under 1 ms and touching no disk (the log folder does not exist after it);\n"
+	             "    InitGL then makes the log folder by mkdir(2), not a shell, so a folder with a quote and a space in its path is made and logged to\n" );
+	const char* tmp      = std::getenv( "TMPDIR" );
+	std::string pattern  = std::string( tmp && *tmp ? tmp : "/tmp" ) + "/bbtest-construct-XXXXXX";
+	std::vector< char > baseBuffer( pattern.begin(), pattern.end() );
+	baseBuffer.push_back( '\0' );
+	char* base = baseBuffer.data();
+	if( mkdtemp( base ) == nullptr )
+	{
+		Check( false, "could not make a temporary folder" );
+		return Verdict();
+	}
+	const std::string dir = std::string( base ) + "/the plugin's logs/bubble";
+	const bool fresh      = bubble::diag::logPath().empty();
+	if( fresh )
+		setenv( "BUBBLE_LOG_DIR", dir.c_str(), 1 );
+	struct stat st {};
+	const auto t0 = std::chrono::steady_clock::now();
+	auto* first   = new BubblePlugin();
+	const double us = std::chrono::duration< double, std::micro >( std::chrono::steady_clock::now() - t0 ).count();
+	const bool untouched = stat( ( std::string( base ) + "/the plugin's logs" ).c_str(), &st ) != 0;
+	first->HooksForTest() = perturb;
+	FFGLViewportStruct viewport = {};
+	viewport.width = 64;
+	viewport.height = 36;
+	const bool init = first->InitGL( &viewport ) == FF_SUCCESS;
+	first->DeInitGL();
+	delete first;
+	bool logged = true;
+	if( fresh )
+	{
+		const std::string path = bubble::diag::logPath();
+		std::ifstream in( path );
+		std::string text( ( std::istreambuf_iterator< char >( in ) ), std::istreambuf_iterator< char >() );
+		logged = path.rfind( dir, 0 ) == 0 && text.find( "initialised" ) != std::string::npos;
+	}
+	std::error_code ignored;
+	std::filesystem::remove_all( base, ignored );
+	Check( us < 1000.0 && untouched && init && logged,
+	       fmt( "the first constructor took %.0f us (limit 1000) and %s; InitGL %s; the log under \"%s\": %s", us,
+	            untouched ? "made no folder" : "MADE THE LOG FOLDER", init ? "succeeded" : "FAILED", dir.c_str(),
+	            fresh ? ( logged ? "made and written" : "NOT MADE" ) : "not tried (the log was opened earlier in this process)" ) );
+	return Verdict();
+}
+
+//===========================================================================
+// --redraw: Resolume draws each instant two or more times
+//===========================================================================
+int runRedraw( const Perturb& perturb )
+{
+	std::printf( "\n=== redraw: every frame drawn once against every frame drawn three times at the same host time (Resolume's preview, output and\n"
+	             "    thumbnails), stirred, Pop at frame 3, Slow Motion 1x, Refill 0.1 s: draining, the burst, empty and a new film (bit-exact)\n" );
+	for( const Raster& raster : kRasters )
+	{
+		const Floats card = lookCard( raster.w, raster.h );
+		Rig once, thrice;
+		thrice.repeat = 3;
+		once.repeat   = 1;
+		if( !startRig( once, raster.w, raster.h, perturb, &card ) || !startRig( thrice, raster.w, raster.h, perturb, &card ) )
+			return 1;
+		size_t differ = 0;
+		int64_t stepsOff = 0, ageOff = 0;
+		uint32_t generation = 0;
+		for( Rig* r : { &once, &thrice } )
+		{
+			stirred( *r );
+			r->Set( PT_SLOW_MOTION, pSlow( 1.0 ) );
+			r->Set( PT_REFILL, pRefill( 0.1 ) );
+		}
+		for( const int k : { 2, 3, 5, 9, 14 } )
+		{
+			for( Rig* r : { &once, &thrice } )
+			{
+				if( k == 3 )
+					press( *r, PT_POP );
+				if( !r->RenderTo( k ) )
+					return 1;
+			}
+			differ += differing( once.Output(), thrice.Output() );
+			stepsOff += std::llabs( once.plugin.StepsRun() - thrice.plugin.StepsRun() );
+			ageOff += std::llabs( once.plugin.FilmClock().age - thrice.plugin.FilmClock().age );
+		}
+		generation = once.plugin.FilmClock().generation;
+		Check( differ == 0 && stepsOff == 0 && ageOff == 0 && generation >= 2 && thrice.plugin.FilmClock().generation == generation,
+		       fmt( "%4dx%-4d once against three times at frames 2, 3, 5, 9 and 14: %zu values differ (bit-exact); steps off by %lld, the film's age by %lld "
+		            "us; films %u and %u by frame 14 (a new one after the burst)",
+		            raster.w, raster.h, differ, static_cast< long long >( stepsOff ), static_cast< long long >( ageOff ), generation,
+		            thrice.plugin.FilmClock().generation ) );
+	}
+	return Verdict();
+}
+
+//===========================================================================
+// --governor: a frame's advection is bounded by the GPU's measured cost
+//===========================================================================
+int runGovernor( const Perturb& perturb )
+{
+	std::printf( "\n=== governor: stirred at 60 fps, then a frame 0.1 s on (72 steps due). A step measured at 0.25 ms (6 ms budget: 24 a frame) runs\n"
+	             "    24 longer steps there and catches the film's age up; 12-step frames run as they are; at 0.001 ms nothing folds (bit-exact\n"
+	             "    against every step run); on this renderer's own timer a step is measured and the gap frame's steps are within its budget\n" );
+	for( const Raster& raster : kRasters )
+	{
+		const Floats card = lookCard( raster.w, raster.h );
+		Perturb slow = perturb, quick = perturb, exact = perturb;
+		slow.forceStepMs  = 0.25;
+		quick.forceStepMs = 0.001;
+		exact.forceStepMs = -1.0;
+		Rig rs, rq, re;
+		if( !startRig( rs, raster.w, raster.h, slow, &card ) || !startRig( rq, raster.w, raster.h, quick, &card ) || !startRig( re, raster.w, raster.h, exact, &card ) )
+			return 1;
+		int64_t normal = 0, gap = 0, ageOff = 0;
+		size_t quickDiffer = 0;
+		for( Rig* r : { &rs, &rq, &re } )
+		{
+			stirred( *r );
+			if( !r->Render( 3 ) )
+				return 1;
+			const int64_t before = r->plugin.StepsRun();
+			if( !r->Render( 1 ) )
+				return 1;
+			if( r == &rs )
+				normal = r->plugin.StepsRun() - before;
+			r->timeOffset += 0.1 - 1.0 / 60.0;
+			const int64_t beforeGap = r->plugin.StepsRun();
+			if( !r->Render( 1 ) )
+				return 1;
+			if( r == &rs )
+				gap = r->plugin.StepsRun() - beforeGap;
+		}
+		ageOff = std::llabs( rs.plugin.FilmClock().age - re.plugin.FilmClock().age );
+		quickDiffer   = differing( rq.Output(), re.Output() );
+		// The folded field against the exact one, in frame heights.
+		const Floats fs = rs.Field(), fe = re.Field();
+		double off = 0.0, reach = 0.0;
+		for( size_t i = 0; i < fe.size(); ++i )
+		{
+			off   = std::max( off, static_cast< double >( std::fabs( fs[ i ] - fe[ i ] ) ) );
+			reach = std::max( reach, static_cast< double >( std::fabs( fe[ i ] ) ) );
+		}
+
+		// This renderer's own timer.
+		Rig rt;
+		if( !startRig( rt, raster.w, raster.h, perturb, &card ) )
+			return 1;
+		rt.plugin.HooksForTest().governor = perturb.governor;
+		stirred( rt );
+		if( !rt.Render( 6 ) )
+			return 1;
+		glFinish();
+		if( !rt.Render( 1 ) )
+			return 1;
+		rt.timeOffset += 0.1 - 1.0 / 60.0;
+		const int64_t beforeT = rt.plugin.StepsRun();
+		if( !rt.Render( 1 ) )
+			return 1;
+		const int64_t gapT   = rt.plugin.StepsRun() - beforeT;
+		const double each    = rt.plugin.StepMs();
+		const int64_t allow  = each > 0.0 ? std::max< int64_t >( 2, static_cast< int64_t >( std::floor( 6.0 / each ) ) ) : 72;
+		const bool ownTimer  = each > 0.0 && gapT <= std::min< int64_t >( 72, allow );
+		Check( normal == 12 && gap == 24 && ageOff == 0 && off <= 0.02 * reach && quickDiffer == 0 && ownTimer,
+		       fmt( "%4dx%-4d at 0.25 ms a step: a 60 fps frame ran %lld steps (12), the 0.1 s frame %lld (24, not 72), the film's age %lld us off the "
+		            "exact run's; the folded field off the exact one by %.2g frame heights (displacement reach %.2g; tolerance 2%%); at 0.001 ms %zu "
+		            "values differ from every step run (bit-exact); this renderer's timer: a step %.4f ms, the gap frame %lld steps (budget %lld)",
+		            raster.w, raster.h, static_cast< long long >( normal ), static_cast< long long >( gap ), static_cast< long long >( ageOff ), off, reach,
+		            quickDiffer, each, static_cast< long long >( gapT ), static_cast< long long >( std::min< int64_t >( 72, allow ) ) ) );
+	}
+	return Verdict();
+}
+
+//===========================================================================
 // The registry.
 //===========================================================================
 struct CheckEntry
@@ -1887,7 +2228,8 @@ const std::vector< CheckEntry >& checks()
 		{ "model", runModel, true },     { "colour", runColour, false }, { "black", runBlack, false },     { "drainage", runDrainage, false },
 		{ "rate", runRate, false },      { "clock", runClock, false },   { "swirl", runSwirl, false },     { "resize", runResize, false },
 		{ "burst", runBurst, false },    { "refill", runRefill, false }, { "alpha", runAlpha, false },     { "glstate", runGLState, false },
-		{ "robust", runRobust, false },
+		{ "robust", runRobust, false },  { "governor", runGovernor, false },
+		{ "redraw", runRedraw, false },  { "construct", runConstruct, false },
 	};
 	return list;
 }
@@ -1937,9 +2279,12 @@ int runNegative( bool offlineOnly = false )
 	add( "burst", runBurst, "1/u proportional to h (equal to Taylor-Culick at 300 nm only)", []( Perturb& p ) { p.speedModel = 1; } );
 	add( "refill", runRefill, "New Film ignored", []( Perturb& p ) { p.newFilmIgnored = true; } );
 	add( "alpha", runAlpha, "the clip's alpha passed through", []( Perturb& p ) { p.alphaModel = 1; } );
-	add( "alpha", runAlpha, "the clip's straight colour reflected", []( Perturb& p ) { p.premultiply = false; } );
+	add( "alpha", runAlpha, "the clip read and written as straight colour (0.1.0's)", []( Perturb& p ) { p.inputModel = 1; } );
+	add( "alpha", runAlpha, "the clip's colour not weighted by alpha", []( Perturb& p ) { p.inputModel = 2; } );
 	add( "glstate", runGLState, "the host's GL state not put back", []( Perturb& p ) { p.leakGLState = true; } );
 	add( "robust", runRobust, "the clip's NaN and range not tamed", []( Perturb& p ) { p.clampOn = false; } );
+	add( "redraw", runRedraw, "a fixed 1/60 s a draw, whatever the host's clock", []( Perturb& p ) { p.clockModel = 1; } );
+	add( "governor", runGovernor, "no governor: every step that is due runs, whatever it costs (0.1.0)", []( Perturb& p ) { p.governor = false; } );
 
 	if( offlineOnly )
 		cases.erase( std::remove_if( cases.begin(), cases.end(), []( const Case& c ) { return !isOffline( c.name ); } ), cases.end() );
@@ -2030,3 +2375,66 @@ int runBench()
 	glDeleteQueries( 1, &query );
 	return 0;
 }
+
+//===========================================================================
+// --worst: the wall time of single frames, glFinish'd, on whatever renderer
+// (BBTEST_RENDERER=software: Apple's). What can hold the GL thread longest.
+//===========================================================================
+int runWorst( int onlyW, int onlyH )
+{
+	struct Size
+	{
+		int w, h;
+	};
+	std::vector< Size > sizes = { { 320, 180 }, { 1280, 720 }, { 1920, 1080 } };
+	if( onlyW > 0 )
+		sizes = { { onlyW, onlyH } };
+	std::printf( "\n=== worst: wall ms of one frame (glFinish), the look card: still; stirred (Swirl 10 mm/s) at 60 fps; stirred after a 0.1 s\n"
+	             "    gap (the frame's cap); the burst (Pop at the default film, Slow Motion 100: the 48-tap march); and the frame before each, for scale\n" );
+	auto timed = [ & ]( Rig& rig ) {
+		glFinish();
+		const auto t0 = std::chrono::steady_clock::now();
+		const bool ok = rig.Render( 1 );
+		glFinish();
+		const double ms = std::chrono::duration< double, std::milli >( std::chrono::steady_clock::now() - t0 ).count();
+		return ok ? ms : -1.0;
+	};
+	for( const Size& size : sizes )
+	{
+		const Floats card = lookCard( size.w, size.h );
+		double still = 0, stir = 0, gap = 0, burst = 0, stepMs = 0;
+		int64_t gapSteps = 0;
+		{
+			Rig rig;
+			if( !startRig( rig, size.w, size.h, Perturb {}, &card ) )
+				return 1;
+			rig.plugin.HooksForTest().governor = true;// the plugin as it ships
+			rig.Render( 2 );
+			still = timed( rig );
+			stirred( rig );
+			rig.Render( 2 );
+			stir                 = timed( rig );
+			const int64_t before = rig.plugin.StepsRun();
+			rig.timeOffset += 0.1 - 1.0 / 60.0;
+			gap      = timed( rig );
+			gapSteps = rig.plugin.StepsRun() - before;
+			stepMs   = rig.plugin.StepMs();
+		}
+		{
+			Rig rig;
+			if( !startRig( rig, size.w, size.h, Perturb {}, &card ) )
+				return 1;
+			rig.Render( 2 );
+			press( rig, PT_POP );
+			rig.Render( 1 );
+			double worstBurst = 0;
+			for( int i = 0; i < 3; ++i )
+				worstBurst = std::max( worstBurst, timed( rig ) );
+			burst = worstBurst;
+		}
+		std::printf( "  %4dx%-4d still %8.1f ms   stirred %8.1f ms   after a 0.1 s gap (%lld steps; a step measured at %.3f ms) %8.1f ms   burst %8.1f ms\n",
+		             size.w, size.h, still, stir, static_cast< long long >( gapSteps ), stepMs, gap, burst );
+	}
+	return 0;
+}
+

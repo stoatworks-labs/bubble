@@ -1,5 +1,7 @@
 #include "Bubble.h"
 
+#include "ArenaPresets.h"
+
 #include "Diag.h"
 #include "GLState.h"
 #include "Shaders.h"
@@ -8,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <string>
 
 using namespace ffglex;
@@ -25,10 +28,19 @@ constexpr int kClockPatience = 30;
 constexpr int64_t kMaxFrameMicros = 100000;
 /// The displacement grid's width; its height follows the aspect.
 constexpr int kGridWidth = 512;
+/// GPU ms a frame's advection may take before the governor folds the steps
+/// that are due into fewer, longer ones. A GPU runs a step in ~0.05 ms (72,
+/// a 0.1 s frame's worth, in under 4 ms), so it never folds there; a software
+/// renderer runs one in 3 to 100 ms, and without this a slow frame is 72
+/// steps, which makes the next frame slow too.
+constexpr double kAdvectBudgetMs = 6.0;
+/// The fewest steps a frame folds into.
+constexpr int kMinSteps = 2;
 
 /// Texture units: the clip, the field, the shape table, the tint table.
 constexpr int kUnitInput = 0, kUnitField = 1, kUnitShape = 2, kUnitTint = 3;
 constexpr int kUnitsUsed = 4;
+static_assert( kUnitsUsed <= SavedGLState::kUnits, "ScopedGLState must put back every unit the passes bind" );
 
 double wallSeconds()
 {
@@ -80,6 +92,18 @@ static_assert( PT_COUNT - PT_ABOUT_TEXT == stoatworks::about::kParamCount, "the 
 static_assert( shaders::kModes == film::kModes, "the advect pass reads one coefficient per mode" );
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+[[maybe_unused]] void presetLog( const std::string& message )
+{
+	bubble::diag::init();
+	bubble::diag::info( message );
+}
+} // namespace
+
 BubblePlugin::BubblePlugin()
 {
 	SetMinInputs( 1 );
@@ -120,6 +144,12 @@ BubblePlugin::BubblePlugin()
 
 	//The first film, generation 1.
 	clock.Restart();
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+#if !defined( __EMSCRIPTEN__ )
+	stoatworks::arena_presets::installBundled( &presetLog );
+#endif
 }
 
 //---------------------------------------------------------------------------
@@ -138,6 +168,10 @@ GLint BubblePlugin::where( const FFGLShader& shader, const char* name )
 //---------------------------------------------------------------------------
 FFResult BubblePlugin::InitGL( const FFGLViewportStruct* vp )
 {
+	//Compiling the shaders and making the tables binds programs, buffers and
+	//textures: the host's, put back however this returns.
+	ScopedGLState restore;
+	restore.restoreOnExit = !hooks.leakGLState;
 	diag::init();
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) );
@@ -170,9 +204,19 @@ FFResult BubblePlugin::InitGL( const FFGLViewportStruct* vp )
 	//A core profile draws nothing without a vertex array bound; the
 	//triangle needs no attributes.
 	glGenVertexArrays( 1, &vao );
+#if !defined( __EMSCRIPTEN__ )
+	//WebGL2 has no GL_TIME_ELAPSED without an extension: the demo goes
+	//ungoverned (the 0.1 s cap still bounds a frame).
+	glGenQueries( 2, stepQueries );
+#endif
+	stepQuerySteps[ 0 ] = stepQuerySteps[ 1 ] = 0;
+	stepMs                                    = -1.0;
 	tintTexture  = makeDataTexture();
 	shapeTexture = makeDataTexture();
 	tintModel = shapeModel = -1;
+	//The colour table, once per process: the slow one-time work belongs
+	//here, not in the first frame (tens of ms on the GL thread).
+	(void)film::Tints( film::kOptics );
 	diag::info( "initialised" );
 	return CFFGLPlugin::InitGL( vp );
 }
@@ -346,9 +390,45 @@ void BubblePlugin::composite( const FFGLTextureStruct* input, const GLint* hostV
 	glUniform1f( where( s, "Exposure" ), static_cast< float >( ExposureFromParam( params[ PT_EXPOSURE ] ) ) );
 	glUniform1f( where( s, "MixAmount" ), std::clamp( params[ PT_MIX ] == params[ PT_MIX ] ? params[ PT_MIX ] : 0.0f, 0.0f, 1.0f ) );
 	glUniform1i( where( s, "AlphaModel" ), hooks.alphaModel );
-	glUniform1i( where( s, "Premultiply" ), hooks.premultiply ? 1 : 0 );
+	glUniform1i( where( s, "InputModel" ), hooks.inputModel );
 	glUniform1i( where( s, "ClampOn" ), hooks.clampOn ? 1 : 0 );
 	glDrawArrays( GL_TRIANGLES, 0, 3 );
+}
+
+//---------------------------------------------------------------------------
+void BubblePlugin::readStepTimer()
+{
+#if !defined( __EMSCRIPTEN__ )
+	for( int slot = 0; slot < 2; ++slot )
+	{
+		if( stepQuerySteps[ slot ] == 0 )
+			continue;
+		GLint available = 0;
+		glGetQueryObjectiv( stepQueries[ slot ], GL_QUERY_RESULT_AVAILABLE, &available );
+		if( !available )
+			continue;
+		GLuint64 ns = 0;
+		glGetQueryObjectui64v( stepQueries[ slot ], GL_QUERY_RESULT, &ns );
+		if( ns > 0 )
+		{
+			const double each = static_cast< double >( ns ) * 1e-6 / stepQuerySteps[ slot ];
+			//Up at once, down gently: a slow renderer is believed straight away.
+			stepMs = stepMs < 0.0 || each > stepMs ? each : 0.75 * stepMs + 0.25 * each;
+		}
+		stepQuerySteps[ slot ] = 0;
+	}
+#endif
+}
+
+int BubblePlugin::stepBudget() const
+{
+	if( !hooks.governor )
+		return std::numeric_limits< int >::max();
+	const double each = hooks.forceStepMs >= 0.0 ? hooks.forceStepMs : stepMs;
+	if( !( each > 0.0 ) )
+		return std::numeric_limits< int >::max();//not measured yet: the 0.1 s cap (72 steps) bounds it
+	const double steps = std::floor( kAdvectBudgetMs / each );
+	return steps >= 1e6 ? 1000000 : std::max( kMinSteps, static_cast< int >( steps ) );
 }
 
 //---------------------------------------------------------------------------
@@ -370,8 +450,8 @@ FFResult BubblePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 		return FF_FAIL;
 	const double aspect = static_cast< double >( width ) / height;
 
-	//The tables: built once per process (the tint table takes a moment the
-	//first time), uploaded once per instance.
+	//The tables: built once per process (the tint table in the first InitGL,
+	//a harness's wrong models here), uploaded once per instance.
 	if( tintModel != hooks.opticsModel )
 	{
 		const film::TintTable& t = film::Tints( hooks.opticsModel );
@@ -472,10 +552,47 @@ FFResult BubblePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	}
 	else
 	{
-		const int64_t due = clock.StepsDue();
-		if( swirl > 0.0 )
-			for( int64_t n = stepsDone + 1; n <= due; ++n )
-				step( ( static_cast< double >( n ) - 0.5 ) / film::kStepRate, 1.0 / film::kStepRate );
+		const int64_t due     = clock.StepsDue();
+		const int64_t pending = due - stepsDone;
+		if( swirl > 0.0 && pending > 0 )
+		{
+			readStepTimer();
+			//A free slot, and no GL_TIME_ELAPSED query of the host's running
+			//(they do not nest): otherwise this frame goes untimed.
+#if defined( __EMSCRIPTEN__ )
+			const int slot = -1;
+#else
+			int slot = stepQueries[ 0 ] == 0 ? -1 : stepQuerySteps[ 0 ] == 0 ? 0 : stepQuerySteps[ 1 ] == 0 ? 1 : -1;
+			GLint running = 0;
+			if( slot >= 0 )
+				glGetQueryiv( GL_TIME_ELAPSED, GL_CURRENT_QUERY, &running );
+			if( running != 0 )
+				slot = -1;
+			if( slot >= 0 )
+				glBeginQuery( GL_TIME_ELAPSED, stepQueries[ slot ] );
+#endif
+			const int64_t budget = stepBudget();
+			if( pending <= budget )
+			{
+				for( int64_t n = stepsDone + 1; n <= due; ++n )
+					step( ( static_cast< double >( n ) - 0.5 ) / film::kStepRate, 1.0 / film::kStepRate );
+			}
+			else
+			{
+				//The governor: the same span of film age in `budget` longer
+				//steps, each's coefficients at its own midpoint.
+				const double span = static_cast< double >( pending ) / static_cast< double >( budget );
+				for( int64_t i = 0; i < budget; ++i )
+					step( ( static_cast< double >( stepsDone ) + ( static_cast< double >( i ) + 0.5 ) * span ) / film::kStepRate, span / film::kStepRate );
+			}
+#if !defined( __EMSCRIPTEN__ )
+			if( slot >= 0 )
+			{
+				glEndQuery( GL_TIME_ELAPSED );
+				stepQuerySteps[ slot ] = static_cast< int >( std::min< int64_t >( pending, budget ) );
+			}
+#endif
+		}
 		stepsDone = std::max( stepsDone, due );
 	}
 
@@ -490,12 +607,20 @@ FFResult BubblePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 //---------------------------------------------------------------------------
 FFResult BubblePlugin::DeInitGL()
 {
+	ScopedGLState restore;
+	restore.restoreOnExit = !hooks.leakGLState;
 	uniformCache.clear();
 	for( FFGLShader* s : { &advectShader, &compositeShader } )
 		s->FreeGLResources();
 	if( vao != 0 )
 		glDeleteVertexArrays( 1, &vao );
 	vao = 0;
+#if !defined( __EMSCRIPTEN__ )
+	if( stepQueries[ 0 ] != 0 )
+		glDeleteQueries( 2, stepQueries );
+#endif
+	stepQueries[ 0 ] = stepQueries[ 1 ] = 0;
+	stepQuerySteps[ 0 ] = stepQuerySteps[ 1 ] = 0;
 	for( GLuint* t : { &tintTexture, &shapeTexture } )
 	{
 		if( *t != 0 )

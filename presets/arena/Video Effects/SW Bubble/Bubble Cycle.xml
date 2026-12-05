@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Bubble Cycle" uniqueId="BB01" className="SW Bubble">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Bubble" type="DryWetEffect" uniqueTypeId="BB01" uniqueId="2756364299005" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Bubble" type="FFGLEffect" uniqueTypeId="BB01" uniqueId="8623036526600" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamRange name="Thickness" T="DOUBLE" default="0.34210526943206787" value="0.4737">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Drainage" T="DOUBLE" default="0.8010299801826477" value="0.801">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Swirl" T="DOUBLE" default="0.15000000596046448" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Black Film" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Burst" T="DOUBLE" default="0.6000000238418579" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Slow Motion" T="DOUBLE" default="0.6666666865348816" value="0.8257">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Refill" T="DOUBLE" default="0.10000000149011612" value="0.4">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Angle" T="DOUBLE" default="0" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="BB01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>

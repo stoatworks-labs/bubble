@@ -28,10 +28,12 @@ struct PluginHooks
 	bool newFilmIgnored = false;
 	bool noTransition  = false;///< the law followed below h_cr: no black film
 	int alphaModel     = 0;    ///< 1 the clip's alpha passed through
-	bool premultiply   = true; ///< false: the clip's straight colour reflected
+	int inputModel     = 0;    ///< 0 premultiplied in and out (Arena's); 1 read and written straight (0.1.0's); 2 not weighted by alpha
 	bool clampOn       = true; ///< false: the clip's NaN and range not tamed
 	bool leakGLState   = false;
 	double forceNm     = -1.0; ///< >= 0: a uniform film of this thickness (the --colour and --burst seam)
+	bool governor      = true; ///< false: every step that is due runs, whatever it costs (the exact checks; 0.1.0)
+	double forceStepMs = -1.0; ///< >= 0: the governor's measured cost of one step, in place of the GPU's timer
 };
 
 /**
@@ -101,6 +103,11 @@ public:
 	{
 		return stepsRun;
 	}
+	/// The governor's estimate of one advection step's GPU time, ms (< 0: none yet).
+	double StepMs() const
+	{
+		return stepMs;
+	}
 	uint32_t FrameIndex() const
 	{
 		return frameIndex;
@@ -154,6 +161,15 @@ private:
 	GLuint shapeTexture   = 0;
 	int shapeModel        = -1;
 	std::vector< std::pair< std::pair< GLuint, const char* >, GLint > > uniformCache;
+
+	// The governor: the advection's GPU time by GL_TIME_ELAPSED queries (Apple's
+	// GL has no timestamps), read only once available (never waited on), and
+	// the steps a frame may run.
+	void readStepTimer();
+	int stepBudget() const;
+	GLuint stepQueries[ 2 ]      = {};
+	int stepQuerySteps[ 2 ]      = {};///< steps timed in the slot; 0 free
+	double stepMs                = -1.0;
 
 	PassBuffer field[ 2 ];
 	int current    = 0;

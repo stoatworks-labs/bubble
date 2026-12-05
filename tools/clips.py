@@ -17,8 +17,9 @@ lithophane; bubble's rule.)
 
 **alpha.** The plugin's decision: output alpha = mix( a, 1, Mix ) -- the
 film is an opaque reflection that fills the frame, so at Mix 1 the output is
-opaque, and the clip is reflected premultiplied (straight alpha over black: a
-transparent pixel reflects nothing). Checked on BattleWeapon_Tank_09 and
+opaque, and the clip is reflected premultiplied (a transparent pixel reflects
+nothing). Resolume hands an effect premultiplied colour, so every clip is
+premultiplied here before it goes down the pipe (decode()). Checked on BattleWeapon_Tank_09 and
 Ethnik2, the two clips with real transparency, over 20 frames of a draining
 film: at Mix 1 every output alpha is 255; at Mix 0.5 every output alpha is
 within half a code of a / 2 + 127.5; and white painted under every fully
@@ -72,7 +73,16 @@ def decode(path, width, height, frames, start=1.0, loop=False):
     got = len(raw) // size
     if got == 0:
         raise RuntimeError(f"ffmpeg decoded nothing from {path}")
-    return raw[:got * size], got
+    return premultiply(raw[:got * size]), got
+
+
+def premultiply(raw):
+    """ffmpeg decodes DXV to straight alpha; Resolume hands an effect
+    PREMULTIPLIED colour (fleet fact 3, measured in Arena 7.29), so the pipe
+    is fed what Arena would feed it: each colour byte times alpha, rounded."""
+    pixels = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 4).astype(np.uint32)
+    pixels[:, :3] = (pixels[:, :3] * pixels[:, 3:4] + 127) // 255
+    return pixels.astype(np.uint8).tobytes()
 
 
 def pipe(bbtest, raw, width, height, settings, stats=False, fps=10.0):
@@ -112,10 +122,10 @@ def alpha_check(bbtest):
         half, _, _ = pipe(bbtest, raw, width, height, ["Mix=0.5"])
         opaque_alpha = int(full[..., 3].min())
         off_half = float(np.abs(half[..., 3].astype(np.float64) - (a / 2.0 + 127.5)).max())
-        # The clips are straight alpha over black: where a = 0 the colour is
-        # (almost always) black already, so a plugin that ignored alpha would
-        # look the same. Paint every fully transparent pixel white: the output
-        # must not change by a single byte.
+        # Premultiplied, where a = 0 the colour is black already, so a plugin
+        # that ignored alpha would look the same. Paint every fully
+        # transparent pixel white (colour where premultiplied colour cannot
+        # be): the output must not change by a single byte.
         white = clip.copy()
         hidden = white[..., 3] == 0
         white[..., :3][hidden] = 255

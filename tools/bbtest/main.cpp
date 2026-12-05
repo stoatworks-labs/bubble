@@ -26,12 +26,14 @@
 
 #include "Bubble.h"
 #include "Controls.h"
+#include "Diag.h"
 #include "Film.h"
 #include "Shaders.h"
 
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/gl3.h>
 #include <zlib.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <array>
@@ -45,6 +47,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <initializer_list>
@@ -158,6 +161,9 @@ bool writePng( const std::string& path, int width, int height, const Floats& rgb
 // The context.
 //---------------------------------------------------------------------------
 bool g_software = false;
+/// --repeat N: every frame drawn N times at the same host time, as Resolume
+/// draws an instant for the preview, the output and the thumbnails.
+int g_repeat = 1;
 
 CGLContextObj createContext()
 {
@@ -398,6 +404,8 @@ struct Rig
 	/// while a vote it could never win goes on.
 	double clockUnit = 1.0;
 	std::function< void( int ) > beforeFrame;
+	/// Draws a frame, all at its host time (--repeat).
+	int repeat = g_repeat;
 
 	ProcessOpenGLStruct process    = {};
 	FFGLTextureStruct inputStruct  = {};
@@ -496,11 +504,12 @@ struct Rig
 			glViewport( 0, 0, width, height );
 			glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
 			glClear( GL_COLOR_BUFFER_BIT );
-			if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
-			{
-				std::fprintf( stderr, "ProcessOpenGL failed\n" );
-				return false;
-			}
+			for( int r = 0; r < std::max( 1, repeat ); ++r )
+				if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
+				{
+					std::fprintf( stderr, "ProcessOpenGL failed\n" );
+					return false;
+				}
 		}
 		return true;
 	}
@@ -772,6 +781,10 @@ int runPipe( int width, int height, double fps, const std::string& scriptPath, i
 	rig.fps = fps;
 	if( !rig.Init( width, height ) )
 		return 1;
+	// Every step that is due, whatever the GPU's timer says: the frames must
+	// not depend on how busy the machine is (the governor folds steps only
+	// when the advection runs over its budget, which a busy GPU at 10 fps can).
+	rig.plugin.HooksForTest().governor = false;
 	for( const std::string& setting : settings )
 	{
 		std::string error;
@@ -927,10 +940,12 @@ int main( int argc, char** argv )
 			             "  --pipe            raw RGBA frames in on stdin, out on stdout\n"
 			             "  --film N          N frames, raw RGBA on stdout\n"
 			             "  --script PATH     cues for --pipe/--film: 'frame Name value'\n"
+			             "  --repeat N        draw every frame N times at the same host time (as Resolume does)\n"
 			             "  --stats           (with --pipe/--film) each frame's 99th-percentile output luminance and brightest channel on stderr, and at the end over every draining frame\n\n"
 			             "  --all             every check below, at 1280x720 and 320x180 (--size: that raster alone)\n"
 			             "  --negative        each check against the wrong models it must catch\n"
 			             "  --bench           ms a frame at 720p, 1080p and 4K\n"
+			             "  --worst           wall ms of single frames (still, stirred, after a 0.1 s gap, the burst); --size: that raster alone\n"
 			             "  --offline         the checks and negative controls that need no GL context\n\n"
 			             "  checks, one flag each:" );
 			for( const CheckEntry& check : checks() )
@@ -964,6 +979,8 @@ int main( int argc, char** argv )
 			scriptPath = argv[ ++i ];
 		else if( argument == "--stats" )
 			g_stats = true;
+		else if( argument == "--repeat" && hasNext )
+			g_repeat = std::max( 1, std::atoi( argv[ ++i ] ) );
 		else if( argument == "--list" )
 			mode = "list";
 		else if( argument == "--size" && hasNext )
@@ -1056,6 +1073,8 @@ int main( int argc, char** argv )
 		result = runNegative();
 	else if( mode == "bench" )
 		result = runBench();
+	else if( mode == "worst" )
+		result = runWorst( sizeGiven ? width : 0, sizeGiven ? height : 0 );
 	else if( !mode.empty() )
 	{
 		std::fprintf( stderr, "unknown mode --%s (try --help)\n", mode.c_str() );

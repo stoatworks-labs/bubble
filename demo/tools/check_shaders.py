@@ -118,7 +118,7 @@ HEADER = """// GENERATED from source/Shaders.cpp by demo/tools/check_shaders.py 
 
 MANIFEST = os.path.join("demo", "wasm", "inputs.sha256")
 OUTPUTS = ("demo/bubble-core.js", "demo/bubble-core.wasm")
-REGISTRATION = ("EffectPlugin.cpp",)
+REGISTRATION = ("EffectPlugin.cpp", "ArenaPresets.cpp")
 # What cmake/CieTables.cmake turns into CieTables.inc; the build hashes them.
 CIE_INPUTS = ("cmake/CieTables.cmake", "data/CIE_xyz_1931_2deg.csv", "data/CIE_std_illum_D65.csv")
 

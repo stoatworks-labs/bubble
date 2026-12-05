@@ -24,7 +24,8 @@
 #             table summed in double from the CIE data, the G table, the R32F
 #             displacement grid and its advection steps, every uniform it sets
 #             and the GL state it saves and puts back. Everything but the
-#             registration (EffectPlugin.cpp), whose job the page does.
+#             registration (EffectPlugin.cpp), whose job the page does, and
+#             the Arena preset installer (ArenaPresets.cpp, Resolume only).
 #   CieTables.inc   generated from data/*.csv by cmake/CieTables.cmake's own
 #             function, run here in cmake's script mode, exactly as the
 #             plugin's CMakeLists.txt runs it at configure time (the CIE's
@@ -84,7 +85,7 @@ CIE_INPUTS="cmake/CieTables.cmake data/CIE_xyz_1931_2deg.csv data/CIE_std_illum_
 # under source/ must be added to PLUGIN_SOURCES (or this line), not left out.
 for file in source/*.cpp; do
 	name="$( basename "$file" .cpp )"
-	[[ "$name" == EffectPlugin || " $PLUGIN_SOURCES " == *" $name "* ]] \
+	[[ "$name" == EffectPlugin || "$name" == ArenaPresets || " $PLUGIN_SOURCES " == *" $name "* ]] \
 		|| { echo "source/$name.cpp is not in PLUGIN_SOURCES -- add it, or say why it is left out" >&2; exit 1; }
 done
 # And the CIE function still reads exactly the two files hashed below.

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(Bubble
-    VERSION 0.1.0
+    VERSION 0.1.1
     LANGUAGES CXX
 )
 
@@ -80,12 +80,21 @@ add_library(bubble_core OBJECT
     source/StoatworksAbout.h
     source/StoatworksAboutLinks.h
     source/StoatworksAboutParams.h
+    source/ArenaPresets.h
+    source/ArenaPresets.cpp
 )
 
 target_include_directories(bubble_core PUBLIC source PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(bubble_core PUBLIC ffgl::sdk Threads::Threads)
 target_compile_definitions(bubble_core PUBLIC BUBBLE_VERSION="${PROJECT_VERSION}")
 set_target_properties(bubble_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Arena-native presets (presets/arena/**.xml, built by arena_presets.py),
+# written into Resolume's preset folder on first load under a ledger keyed by
+# BB01. See source/ArenaPresets.h.
+# Anywhere but Resolume it writes nothing.
+include(cmake/ArenaPresets.cmake)
+arena_presets_embed(bubble_core "${CMAKE_CURRENT_SOURCE_DIR}/presets/arena" BB01)
 
 # On Windows/Linux the SDK headers we include pull in <GL/glew.h>. The SDK links
 # GLEW privately, so consumers need it too for the include path (and for the

@@ -21,7 +21,23 @@ namespace bubble
 */
 struct SavedGLState
 {
+	/// Texture units the plugin binds (the clip, the field, the shape and
+	/// tint tables): each one's 2D binding is put back.
+	static constexpr int kUnits = 4;
+
 	GLint viewport[ 4 ];
+	GLint program;
+	GLint drawFramebuffer;
+	GLint readFramebuffer;
+	GLint renderbuffer;
+	GLint textures[ kUnits ];
+	GLint blendEquationRGB;
+	GLint blendEquationAlpha;
+	GLint packBuffer;
+	GLint packAlignment;
+	GLint packRowLength;
+	GLint packSkipPixels;
+	GLint packSkipRows;
 	GLboolean blend;
 	GLint blendSrcRGB;
 	GLint blendDstRGB;
@@ -45,6 +61,21 @@ struct SavedGLState
 	void Capture()
 	{
 		glGetIntegerv( GL_VIEWPORT, viewport );
+		//A host's program, framebuffers (draw and read apart), renderbuffer,
+		//the 2D texture on every unit the passes bind, its blend equation and
+		//its pack state: the passes change all of them, and Resolume renders
+		//the rest of the composition with whatever it finds.
+		glGetIntegerv( GL_CURRENT_PROGRAM, &program );
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer );
+		glGetIntegerv( GL_RENDERBUFFER_BINDING, &renderbuffer );
+		glGetIntegerv( GL_BLEND_EQUATION_RGB, &blendEquationRGB );
+		glGetIntegerv( GL_BLEND_EQUATION_ALPHA, &blendEquationAlpha );
+		glGetIntegerv( GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer );
+		glGetIntegerv( GL_PACK_ALIGNMENT, &packAlignment );
+		glGetIntegerv( GL_PACK_ROW_LENGTH, &packRowLength );
+		glGetIntegerv( GL_PACK_SKIP_PIXELS, &packSkipPixels );
+		glGetIntegerv( GL_PACK_SKIP_ROWS, &packSkipRows );
 		//The clear colour is state too, and the passes clear their buffers
 		//with their own. A host that clears with its colour after we return
 		//would otherwise clear to ours -- and an offline harness never sees
@@ -67,6 +98,12 @@ struct SavedGLState
 		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &vertexArray );
 		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &arrayBuffer );
 		glGetIntegerv( GL_ACTIVE_TEXTURE, &activeTexture );
+		for( int unit = 0; unit < kUnits; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &textures[ unit ] );
+		}
+		glActiveTexture( static_cast< GLenum >( activeTexture ) );
 		//A host that found colour writes off after us would draw nothing.
 		glGetBooleanv( GL_COLOR_WRITEMASK, colourMask );
 		//The zone grid and the kernels are uploaded from client memory: a
@@ -102,6 +139,21 @@ struct SavedGLState
 		//across plugin calls would otherwise find it gone.
 		glBindVertexArray( static_cast< GLuint >( vertexArray ) );
 		glBindBuffer( GL_ARRAY_BUFFER, static_cast< GLuint >( arrayBuffer ) );
+		glUseProgram( static_cast< GLuint >( program ) );
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, static_cast< GLuint >( drawFramebuffer ) );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, static_cast< GLuint >( readFramebuffer ) );
+		glBindRenderbuffer( GL_RENDERBUFFER, static_cast< GLuint >( renderbuffer ) );
+		glBlendEquationSeparate( static_cast< GLenum >( blendEquationRGB ), static_cast< GLenum >( blendEquationAlpha ) );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, static_cast< GLuint >( packBuffer ) );
+		glPixelStorei( GL_PACK_ALIGNMENT, packAlignment );
+		glPixelStorei( GL_PACK_ROW_LENGTH, packRowLength );
+		glPixelStorei( GL_PACK_SKIP_PIXELS, packSkipPixels );
+		glPixelStorei( GL_PACK_SKIP_ROWS, packSkipRows );
+		for( int unit = 0; unit < kUnits; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, static_cast< GLuint >( textures[ unit ] ) );
+		}
 		glActiveTexture( static_cast< GLenum >( activeTexture ) );
 		glColorMask( colourMask[ 0 ], colourMask[ 1 ], colourMask[ 2 ], colourMask[ 3 ] );
 		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, static_cast< GLuint >( unpackBuffer ) );

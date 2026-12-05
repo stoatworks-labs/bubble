@@ -1,0 +1,78 @@
+{
+  "SW Bubble": {
+    "kind": "effect",
+    "uid": "BB01",
+    "keep": [
+      "Mix",
+      "Exposure",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Endless Film",
+        "params": {
+          "Thickness": 0.3421,
+          "Drainage": 0.3495,
+          "Swirl": 0.2,
+          "Black Film": "Common",
+          "Burst": 1.0,
+          "Slow Motion": 0.6667,
+          "Refill": 0.1,
+          "Angle": 0.0
+        }
+      },
+      {
+        "name": "Fast Colours",
+        "params": {
+          "Thickness": 0.1053,
+          "Drainage": 1.0,
+          "Swirl": 0.5,
+          "Black Film": "Common",
+          "Burst": 1.0,
+          "Slow Motion": 0.6667,
+          "Refill": 0.1,
+          "Angle": 0.0
+        }
+      },
+      {
+        "name": "Bubble Cycle",
+        "params": {
+          "Thickness": 0.4737,
+          "Drainage": 0.801,
+          "Swirl": 0.3,
+          "Black Film": "Common",
+          "Burst": 0.5,
+          "Slow Motion": 0.8257,
+          "Refill": 0.4,
+          "Angle": 0.0
+        }
+      },
+      {
+        "name": "Grazing Light",
+        "params": {
+          "Thickness": 0.7368,
+          "Drainage": 0.5,
+          "Swirl": 0.4,
+          "Black Film": "Newton",
+          "Burst": 1.0,
+          "Slow Motion": 0.6667,
+          "Refill": 0.1,
+          "Angle": 0.75
+        }
+      },
+      {
+        "name": "Slow Pop",
+        "params": {
+          "Thickness": 0.2105,
+          "Drainage": 0.8891,
+          "Swirl": 0.15,
+          "Black Film": "Newton",
+          "Burst": 0.4,
+          "Slow Motion": 1.0,
+          "Refill": 0.8,
+          "Angle": 0.3333
+        }
+      }
+    ]
+  }
+}
