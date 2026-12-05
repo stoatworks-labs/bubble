@@ -338,7 +338,7 @@ EMSCRIPTEN_KEEPALIVE int bb_grid_height( Instance* instance )
 }
 
 /// How long the colour table took to sum (film::Tints().seconds), s. The
-/// plugin builds it on its first frame, once per process.
+/// plugin builds it in its first InitGL, once per process.
 EMSCRIPTEN_KEEPALIVE double bb_tint_seconds()
 {
 	return film::Tints().seconds;

@@ -32,7 +32,7 @@ and everything else at its defaults, over a frame of Resolume's demo clip IntoTh
 first-order colours of a thin film, and a thin black edge just starting at the very top.
 Rendered by the offline harness rather than captured from Resolume.*
 
-> **Before you rely on this:** this is **v0.1.0**, the first release, and early days. The film
+> **Before you rely on this:** this is **v0.1.1**, and early days. The film
 > is measured, not just asserted. An offline harness drives the plugin's own code, at two
 > sizes, on an Apple Silicon Mac's GPU and again on Apple's software renderer, and reads the
 > picture back: a uniform film's colour matches the harness's own sum of the physics (water's
@@ -40,13 +40,16 @@ Rendered by the offline harness rather than captured from Resolume.*
 > daylight) to within **0.675** of a tolerance built from the colour table's own bound; the black
 > film's edge sits **on the row the drainage law predicts, in every column**; the film is
 > **identical to the bit at 24, 60 and 144 fps**; and the burst's hole is the **predicted disc to
-> the pixel**. Twenty-two deliberately wrong versions of the plugin and 65 one-character
-> sabotages of its code are all caught, and all 12 controls change the picture. It has been
+> the pixel**. Twenty-five deliberately wrong versions of the plugin and 69 one-character
+> sabotages of its code are all caught, and all 12 controls change the picture. v0.1.0 was
 > loaded into Resolume Arena 7.29.0 on the same Mac and Arena 7.27.1 on Windows (software
 > rendering, no GPU), over still pictures, where every control was there at its default and
 > every one tried changed the picture; on the Mac, Pop and New Film worked when pressed
 > through Resolume's own API, and a new film at the defaults burst **30.3 s** in on Arena's
-> clock, as the drainage law says. It hasn't been used on a moving clip in Resolume or in a show.
+> clock, as the drainage law says. v0.1.1 has been loaded into Arena 7.29 on the Mac, where
+> its five presets were listed in Resolume's menu, each recalled exactly through Resolume's
+> API and drawn as a still on a test picture. v0.1.1 on Windows: WINDOWS_PENDING. It hasn't
+> been used on a moving clip in Resolume or in a show.
 > It has **never been compared with a real soap film**, and the stirring and every default but
 > Exposure are **chosen** (see [Known limits](#known-limits)). **Try it on a spare layer first**,
 > and shout if anything misbehaves.
@@ -197,7 +200,8 @@ Resolume shows every slider from 0 to 1. What a position means:
 - **Mix** blends the film with the clip. At 1 (the default) the output is opaque: the film,
   and the black of the black film and the empty frame, cover what's below. At 0 you get the
   clip untouched. The blend is premultiplied, so a transparent part of the clip stays
-  transparent at Mix 0.
+  transparent at Mix 0. From v0.1.1 the soft, half-transparent edges of a keyed clip are
+  reflected at their proper brightness, at any Mix; v0.1.0 reflected them too dark.
 
 **The film reflects a black room.** A transparent part of the clip reflects nothing, so it's
 black at Mix 1, as is the empty frame after a burst. To lay the film over other layers, set the
@@ -220,6 +224,42 @@ top.
 - **Over another layer:** the layer's blend mode on **Add** or **Screen**, Exposure to taste.
 - **Behind other effects.** It reads the clip's colour and alpha, so colour effects before it
   change what the film reflects; anything after it treats the film as the picture.
+
+---
+
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu, the dropdown at the top of the effect's panel, has
+five presets. Bubble has no Preset control of its own, so they're Arena-only. Each sets
+Thickness, Drainage, Swirl, Black Film, Burst, Slow Motion, Refill and Angle:
+
+- **Endless Film**: Thickness 1.5 µm, Drainage 0.5 ×, Swirl 4 mm/s, Burst never. The default
+  film, draining slowly, never bursting.
+- **Fast Colours**: 0.6 µm, Drainage 10 ×, Swirl 10 mm/s, Burst never. Strong colour at once,
+  folding as it drains. Since it never bursts, after about 45 s it is nearly all black film:
+  press **New Film** for another.
+- **Bubble Cycle**: 2 µm, Drainage 4 ×, Swirl 6 mm/s, Burst 0.5, Slow Motion 300 ×, Refill 4 s.
+  A film that drains, bursts when the black is half way down, and comes back after a pause.
+- **Grazing Light**: 3 µm, Drainage 1 ×, Swirl 8 mm/s, Newton black film, Angle 45°, Burst
+  never. A thick, slow film seen at a steep angle.
+- **Slow Pop**: 1 µm, Drainage 6 ×, Swirl 3 mm/s, Newton black film, Angle 20°, Burst 0.4,
+  Slow Motion 1000 ×, Refill 8 s. The slowest burst there is, then a long empty frame.
+
+Where a control isn't listed, the preset sets it to its default (Common black film, Slow
+Motion 100 ×, Refill 1 s, Angle 0°). `presets/arena.json` in the source has the exact values.
+
+There's nothing to install. The first time Arena or Avenue loads Bubble, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Bubble/` (Avenue's own folders in Avenue)
+before Resolume reads that folder, so they're there on the first launch. Outside Resolume it
+writes nothing. They leave **Exposure** (set it to suit your clip), **Mix** and Arena's own
+Opacity alone; **Pop** and **New Film** are buttons, which a preset can't store. Bubble only
+replaces a preset it wrote and you haven't changed: edit one and yours stays, delete one and
+it stays gone. Delete the whole folder to get them all back. Set
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+None of them flashes faster than the defaults: each burst and refill is one flash over the
+whole picture, about once every 32.5 s at the defaults, once every 33 s in **Bubble Cycle** and
+once every 34 s in **Slow Pop**, and the other three never burst.
 
 ---
 
@@ -247,6 +287,8 @@ changes, and more than three flashes in any one second is over the line):
   didn't flash, because no empty frame is ever shown.
 - **New Film** pressed four times a second on the defaults went over only on Beat 002, as the
   defaults do.
+- **The presets in Resolume's menu** burst no more often than the defaults (once every 33 s or
+  so at most); three of them never burst.
 
 So: keep **Burst above 0** (or Refill at 0.1 s or more, or Slow Motion at the default), press
 **Pop** no more than once a second with a short Refill, and lower **Exposure** for a clip that
@@ -260,8 +302,15 @@ to that, warn your audience, as you would for any strobe.
 On the Mac it was measured on (an Apple M4 Max, shared with other work), over the harness's
 test card, GPU time a frame: with the film still, about **0.25 ms** at 720p and **0.61 ms** at
 1080p; stirred at the default 3 mm/s (12 stirring steps a frame at 60 fps), about **0.76 ms**
-at 720p, **1.31 ms** at 1080p and **4.2 ms** at 4K. Another GPU will differ, and nothing has
-been timed inside Resolume.
+at 720p, **1.31 ms** at 1080p and **4.2 ms** at 4K (v0.1.1 measured the same, within the
+machine's load). Another GPU will differ, and nothing has been timed inside Resolume.
+
+From v0.1.1, if the stirring can't keep up (a software renderer, or a stall that leaves a lot
+of film age to catch up on), Bubble times its own stirring steps on the GPU and runs fewer,
+longer steps rather than letting one slow frame make the next one slow too. The film keeps
+its timing; only the stirring's detail is coarser for that frame. On Apple's software renderer
+at 320 × 180, the worst frame after a tenth-of-a-second stall went from 6.2 s to 0.55 s. On a
+real GPU it never engages.
 
 ---
 
@@ -274,6 +323,9 @@ been timed inside Resolume.
   black film has come most of the way down. Press New Film.
 - **The transparent parts of my clip went black.** At Mix 1 the film is opaque and a
   transparent part of the clip reflects nothing. Use Add or Screen, or lower Mix.
+- **The soft edges of a keyed clip look too dark.** That was v0.1.0, which read Resolume's
+  premultiplied colour as straight. v0.1.1 fixes it; if you still see it, it's a bug worth
+  reporting.
 - **Slow Motion and Refill do nothing.** They only act at a burst; at the defaults the first
   one is 30 s away. Press Pop.
 - **The burst is instant.** A film that has drained a long time is thin, and a hole runs
@@ -287,9 +339,11 @@ been timed inside Resolume.
 
 ## Known limits
 
-- **Tested in Resolume only over still pictures**, in Arena 7.29.0 on an Apple Silicon Mac
-  and Arena 7.27.1 on Windows in a virtual machine with no GPU: never over a moving clip in
-  Resolume, never in a show.
+- **Tested in Resolume only over still pictures**: v0.1.0 in Arena 7.29.0 on an Apple Silicon
+  Mac and Arena 7.27.1 on Windows in a virtual machine with no GPU; v0.1.1 in Arena 7.29 on the
+  Mac, its presets listed, recalled and drawn as stills (v0.1.1 on Windows: WINDOWS_PENDING).
+  Never over a moving clip in Resolume, never in a show. v0.1.1's fixes were checked by the
+  offline harness, not watched in Resolume.
 - **It has never been compared with a real soap film.** Every check is against the published
   physics and the harness's own restatement of it, not against a filmed bubble.
 - **A flat film at one angle.** The name says bubble; the model is a flat film seen at one
@@ -319,9 +373,6 @@ been timed inside Resolume.
   the hole's edge is an approximation (straight paths from where it starts).
 - **A per-channel tint of an RGB clip**, not a spectrum; unpolarised light; a black room behind
   the film; very saturated colours clipped.
-- **Straight or premultiplied alpha?** The plugin treats your clip's colour as straight alpha,
-  which is how Resolume's own demo clips decode. If Resolume hands effects premultiplied colour,
-  the edges of transparent areas come out darker than they should.
 - **The colour tables are the CIE's**, under CC BY-SA 4.0: the plugin's code is MIT, but its
   colour table, summed from the CIE's colour-matching functions and illuminant D65, carries the
   CIE's licence. See ATTRIBUTIONS.md.

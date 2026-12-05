@@ -1,8 +1,9 @@
 # bubble
 
 > **AI-assisted project.** This codebase was created with [Claude](https://claude.com/claude-code)
-> (Anthropic), directed and reviewed by a human author. It has been loaded into Resolume
-> Arena on macOS and on Windows and ran there, over still pictures (see [Status](#status)).
+> (Anthropic), directed and reviewed by a human author. v0.1.0 has been loaded into Resolume
+> Arena on macOS and on Windows and ran there, over still pictures; v0.1.1 has been loaded into
+> Arena on macOS, where its presets were listed and recalled (see [Status](#status)).
 > Everything else below is established by an offline harness, `bbtest`, that drives
 > the real plugin class through the same `ProcessOpenGL` a host calls, in a headless GL
 > context, on this Mac's GPU at two rasters and on Apple's software renderer. Read off the
@@ -11,7 +12,7 @@
 > black front of a draining film sits **on the row Monier et al.'s drainage law predicts, in
 > every column**, at three settings and four ages; the film is **bit-identical at 24, 60 and
 > 144 fps** and across Resolume's 4.99 × 10⁸ ms clock; the burst's hole is the **Taylor–Culick
-> disc to the pixel**. **22** deliberately wrong models and **65** one-character mutants of the
+> disc to the pixel**. **25** deliberately wrong models and **69** one-character mutants of the
 > shipped code are all caught. The stirring, the master curve's fit and every default but
 > Exposure are **chosen**, not measured: see [Status](#status).
 
@@ -99,12 +100,60 @@ film's own flow. **The film reflects a black room**: a transparent part of the c
 nothing, the empty frame after a burst is black, and the output is opaque at Mix 1 (Mix blends
 premultiplied). Use Add or Screen to lay it over other layers.
 
+**New in v0.1.1.** The soft and semi-transparent edges of a keyed clip are no longer reflected
+too dark, and Mix below 1 blends them correctly: Resolume hands an effect premultiplied colour,
+and v0.1.0 read it as straight. Opaque clips look exactly as before. Bubble now puts back every
+piece of Resolume's GL state it touches. On a slow or software renderer a stall no longer turns
+into a run of very slow frames: the stirring keeps its timing with fewer, longer steps (on
+Apple's software renderer at 320×180 the worst frame after a 0.1 s gap went from 6.2 s to
+0.55 s; on a real GPU it never engages). The colour table is built when the plugin loads (its
+first InitGL), not on the first frame, and the log folder is made even with a quote in its
+path. And there are [presets in Resolume's own menu](#presets-in-resolumes-preset-menu).
+
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu (the dropdown at the top of the effect's panel) has five
+presets for SW Bubble. Bubble has no Preset control, so all five are Arena-only. Each sets
+Thickness, Drainage, Swirl, Black Film, Burst, Slow Motion, Refill and Angle:
+
+- **Endless Film**: the default 1.5 µm film draining slowly (0.5 ×), stirred at 4 mm/s, and it
+  never bursts.
+- **Fast Colours**: a thin 0.6 µm film at 10 ×, stirred at 10 mm/s: strong colour bands at
+  once, folding as they drain. It never bursts, so after about 45 s it is nearly all black film
+  and stays that way: press New Film for another.
+- **Bubble Cycle**: a 2 µm film at 4 ×, stirred at 6 mm/s, bursting when the black is half way
+  down, at 300 × slow motion, with 4 s of empty frame before the next.
+- **Grazing Light**: a thick 3 µm film at real time, stirred at 8 mm/s, Newton black film, seen
+  at 45°, never bursting.
+- **Slow Pop**: a 1 µm film at 6 ×, gently stirred (3 mm/s), Newton black film, seen at 20°,
+  bursting at 0.4 of the way down at 1000 × slow motion, with 8 s of empty frame.
+
+`presets/arena.json` has the exact names and values; [Controls](#controls) and the
+[user guide](docs/USER-GUIDE.md) say what each control does.
+
+There's nothing to install: the first time Arena or Avenue loads Bubble, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Bubble/` (Avenue's own folders in Avenue)
+before Resolume reads that folder. Outside Resolume it writes nothing. No preset touches
+Exposure (set that to suit the clip), Mix or Arena's Opacity, and Pop and New Film are momentary
+buttons a preset can't store. Bubble only replaces a preset it wrote and you haven't changed:
+edit one and yours stays, delete one and it stays gone. Delete the folder to get them all back,
+or set `STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+**Flashing.** Each burst and refill is one flash over the whole frame. The defaults burst about
+once every 32.5 s (0.031 a second); **Bubble Cycle** about once every 33 s (0.030) and **Slow
+Pop** once every 34 s (0.0295); the other three never burst. None flashes faster than the
+defaults, but the controls can still be set to strobe (about 5.5 bursts a second at worst):
+the [photosensitivity note](#video) above stands.
+
 ## Status
 
-**v0.1.0, 18 November 2026, and early days.** It has been loaded into Resolume Arena on
-Windows and on macOS (below), over still pictures: never a moving clip, never in a show. The
-macOS build is Developer ID-signed and notarised. There's a [user guide](docs/USER-GUIDE.md)
-and a [browser demo](#browser-demo), but no OpenFX port and no presets.
+**v0.1.1, 5 December 2026, and early days.** v0.1.0 was loaded into Resolume Arena on
+Windows and on macOS (below), over still pictures: never a moving clip, never in a show. v0.1.1
+has been loaded into Arena 7.29 on macOS, where every preset in Resolume's menu was listed and
+recalled exactly through Arena's REST API and drawn as a still on a test picture (never watched
+moving). v0.1.1 on Windows: WINDOWS_PENDING. The macOS build is Developer ID-signed and
+notarised. There's a [user guide](docs/USER-GUIDE.md), a [browser demo](#browser-demo) and
+[five presets in Resolume's menu](#presets-in-resolumes-preset-menu), but no OpenFX port.
 
 ### In Resolume
 
@@ -118,7 +167,12 @@ fresh 1.5 µm film at Drainage 0.1 ×, one second after Pop was pressed over RES
 1000 ×. The hole opened near the top, where a new film is thinnest, and raced along the thin
 film there faster than down into the thick film below.</sub>
 
-- **Windows: Arena 7.27.1 on win-lab, software rendering (Mesa llvmpipe, no GPU)**, the
+- **v0.1.1, macOS: Arena 7.29 on the Apple M4 Max**, through its REST API: the plugin loaded,
+  all five presets were listed in Resolume's menu and each recalled exactly, and each was drawn
+  there as a still on a test picture. Nothing else was re-checked in Arena for v0.1.1: the fixes
+  are the harness's (below).
+- **v0.1.1, Windows**: WINDOWS_PENDING.
+- **v0.1.0, Windows: Arena 7.27.1 on win-lab, software rendering (Mesa llvmpipe, no GPU)**, the
   release workflow's x64 DLL from a dispatched build of 50fc8d4 (the plugin's source is
   unchanged from there to the tag), through the fleet's Arena gate on 18 November 2026:
   **9 passed, 0 failed, 1 skipped**. Arena loaded it and registered `SW Bubble` `BB01` as an
@@ -137,7 +191,7 @@ film there faster than down into the thick film below.</sub>
   1 skipped** again, every control it can set live (ratios Drainage 48, Thickness 7.0, Mix 4.4,
   Black Film 3.3, Angle 3.1, Swirl 3.1, Opacity 2.3; Exposure, Burst, Slow Motion and Refill
   outright).
-- **macOS: Arena 7.29.0 on an Apple M4 Max**, the release workflow's universal bundle from a
+- **v0.1.0, macOS: Arena 7.29.0 on an Apple M4 Max**, the release workflow's universal bundle from a
   dispatched build of 50fc8d4 (ad-hoc signed, not the notarised download; the plugin's source
   is unchanged from there to the tag), mounted on a clip
   over Arena's REST API and read off Arena's composition snapshot (the mean difference over the
@@ -174,11 +228,13 @@ film there faster than down into the thick film below.</sub>
 
 ### Measured offline, on macOS
 
-`tools/verify.sh` passes on this machine (Apple M4 Max, macOS 26.4.1) against a fresh universal
-Release build (17 November 2026). Every picture check runs at **two rasters**, 1280×720 and
-320×180, and again on **Apple's software renderer** at 320×180. The numbers below are from
-`bbtest --all` on the same commit (an arm64 build, the same code); 320×180 in brackets where
-it differs.
+`tools/verify.sh` passes on this machine (Apple M4 Max) against a fresh universal Release
+build of v0.1.1 (5 December 2026), its oxbow host step and its "Arena presets" step included.
+Every picture check runs at **two rasters**, 1280×720 and 320×180, and again on **Apple's
+software renderer** at 320×180. The `--alpha`, `--glstate`, `--governor`, `--redraw` and
+`--construct` rows and the counts are v0.1.1's; the other rows are from `bbtest --all` on
+v0.1.0 (17 November 2026, an arm64 build): v0.1.1 changes nothing they measure, and verify.sh
+ran every one of them again and passed. 320×180 in brackets where it differs.
 
 | check | result |
 | --- | --- |
@@ -192,28 +248,36 @@ it differs.
 | `--resize` | 2560×1440 for 12 frames then 1280×720 for 6, against 1280×720 throughout, stirred: **0** values differ; to 720×720: the grid resampled within **3.7e-9** of the harness's bilinear, **0** of 518,400 pixels' black film misplaced |
 | `--burst` | Pop in a uniform film of 12, 300 and 2000 nm (u = 76.44, 15.29, 5.92 m/s): **0** pixels off the predicted disc beyond float, at two instants each |
 | `--refill` | New Film after 0.5 s of stirred film against a fresh instance: **0** values differ; the cycle: burst at 4.095380 s, 5 empty frames all black, the new film at 4.607559 s against a fresh instance at its age: **0** differ |
-| `--alpha` | alpha = mix(α, 1, Mix), 0 off at Mix 1 and 4.5e-8 at Mix 0.5; white under α = 0 changes **0** values; Mix 0 the clip bit for bit. On two of Arena's own alpha clips, white painted under every transparent pixel changes **0** output bytes |
-| `--glstate` | the host's GL state comes back, **0** things changed, advection passes included |
+| `--alpha` | the clip handed in premultiplied, as Resolume does: alpha = mix(α, 1, Mix), 0 off at Mix 1 and 4.5e-8 at Mix 0.5; white under α = 0 changes **0** values; Mix 1's colour at worst **0.001** of its tolerance (v0.1.0: 537 times it) and Mix 0.5 off the premultiplied mix by **3e-8** (v0.1.0: 0.077); Mix 0 the clip bit for bit. On two of Arena's own alpha clips, premultiplied as Arena hands them, white painted under every transparent pixel changes **0** output bytes |
+| `--glstate` | three frames (24 advection steps), then InitGL and DeInitGL, each under a host state of its own: viewport, blend function and equation, clear colour, program, vertex array, buffers, textures on units 0–3 and the active unit, draw and read framebuffers, renderbuffer, pixel pack and unpack: **0**, **0** and **0** things not put back (v0.1.0: 18 and 1) |
+| `--governor` | stirred at 60 fps, then a frame 0.1 s on (72 steps due): with a step costed at 0.25 ms (a 6 ms budget) the gap frame runs **24** longer steps, the film's age **0** µs off and the field within **5.1e-6** of a frame height of the exact run; at 0.001 ms **0** values differ from every step run; on this GPU's own timer a step is 0.03–0.04 ms and nothing folds |
+| `--redraw` | every frame drawn three times at one host time (Resolume's preview, output and thumbnails) against once, stirred, through a Pop, the empty frame and a new film: **0** values differ |
+| `--construct` | the first constructor 9 µs (limit 1 ms), making no folder; InitGL makes the log folder under a path with a quote in it |
 | `--robust` | a clip with −1, 2, 10³⁰, ±inf and NaN renders exactly as its tamed copy; 23 renders with a control at an end (19 ending mid-burst), **0** non-finite; Mix 0 hands the clip through byte for byte |
-| `--pipe` | 2.5 frames in, exactly 2 out; a bad cue, a bad option, `abc`, `nan`, `inf`, an empty value and `0.5x` refused (exit 2); an option by name taken; a closed stdout (`\| head -c 1`) exits 1, not 141 |
-| `--negative` | **22** deliberately wrong models, **22** caught |
-| mutation | **65** one-character mutants of the shipped GLSL and C++, **65** caught |
+| `--pipe` | 2.5 frames in, exactly 2 out; a bad cue, a bad option, `abc`, `nan`, `inf`, an empty value and `0.5x` refused (exit 2); an option by name taken; a closed stdout (`\| head -c 1`) exits 1, not 141; 30 frames stirred, popped and refilled, drawn three times a frame (`--repeat 3`), byte for byte the same as once |
+| `--negative` | **25** deliberately wrong models, **25** caught |
+| mutation | **69** one-character mutants of the shipped GLSL (29) and C++ (40), **69** caught |
 | `tools/sweep.py` | all **12** controls measurably change the picture |
 | shaders | all 3 compile through `glslc`, not merely through Apple's driver |
 | the bundle | universal (`x86_64 arm64`), exports `plugMain`, ad-hoc signs; `oxbow` reads `SW Bubble` / `BB01` / `effect` and renders through it |
+| Arena presets | `presets/arena/**.xml`, compiled in, agrees with `presets/arena.json` |
 
-Render cost, from verify.sh's final run on 17 November 2026 on a shared machine (other builds
-running), over the harness's card, GPU time (`GL_TIME_ELAPSED`): with the film still,
-**0.25 ms** a frame at 720p (worst 0.81) and **0.61 ms** at 1080p (worst 0.74); stirred at the
-default 3 mm/s (12 advection steps a frame at 60 fps), **0.76 ms** at 720p (worst 0.83),
-**1.31 ms** at 1080p (worst 1.56) and **4.17 ms** at 4K (one run; worst 4.36). An earlier run
-the same day gave 0.44 and 0.79 ms still: the still frame's cost moves with the machine's load. The burst's 48-tap march (only while bursting) and the
-CPU's time a frame were not measured separately. macOS only.
+Render cost, from verify.sh's run of v0.1.1 on 5 December 2026 on a shared machine (other
+builds running), over the harness's card, GPU time (`GL_TIME_ELAPSED`): with the film still,
+**0.26 ms** a frame at 720p (worst 0.40) and **0.61 ms** at 1080p (worst 0.68); stirred at the
+default 3 mm/s (12 advection steps a frame at 60 fps), **0.77 ms** at 720p (worst 0.89),
+**1.32 ms** at 1080p (worst 1.48) and **4.40 ms** at 4K (one run; worst 4.56). v0.1.0's run
+on 17 November gave 0.25, 0.61, 0.76, 1.31 and 4.17 ms, and an earlier one 0.44 and 0.79 ms
+still: the cost moves with the machine's load. The burst's 48-tap march (only while bursting)
+and the CPU's time a frame were not measured separately. On Apple's software renderer at
+320×180 the worst frame after a 0.1 s gap is 0.55 s with the governor (`bbtest --worst`;
+6.2 s without it). macOS only.
 
 ### Not established
 
 - **Resolume, beyond a still picture.** It has loaded in Arena on macOS and Windows (above),
-  never on a moving clip, never in a show, never in Avenue.
+  never on a moving clip, never in a show, never in Avenue. v0.1.1's fixes (keyed clips' edges,
+  the GL state, the governor) are the harness's, not watched in Arena.
 - **Windows** is built by CI (`.github/workflows/ci.yml`, x64, GLEW from vcpkg) and the
   release's DLL is checked by `tools/wincheck.ps1`, which loads it as a host does, and by the
   Arena gate (above); none of the harness's pixel checks has run on Windows. The x86_64 macOS
@@ -226,9 +290,6 @@ CPU's time a frame were not measured separately. macOS only.
   Exposure.
 - **The burst** is tested only in a uniform film: through a film of varying thickness the hole's
   front is a straight-ray approximation, and the march's sample positions are not checked.
-- **Resolume's alpha.** The plugin treats a clip's colour as straight alpha, which is what
-  Arena's DXV demo clips decode to; whether Resolume hands an effect premultiplied colour has
-  not been checked.
 - **The burst's empty time.** After a burst the frame waits out the burst's whole span, the
   time the hole would take through 4 µm film (1.22 s at 100 ×, 12.2 s at 1000 × for 16:9),
   however quickly the hole really crossed: at the defaults the film has thinned for 30 s and is
@@ -241,7 +302,7 @@ CPU's time a frame were not measured separately. macOS only.
   mode (the angle running 0 to 90° from centre to rim, where the table stops at 60°); the
   stirring's speed bound, which leaves the flow up to 1/√2 slower than Swirl says; and the
   stirring itself, chosen rather than the film's own Marangoni flow.
-- No presets and no OpenFX port.
+- No OpenFX port.
 
 ## Browser demo
 
@@ -288,8 +349,9 @@ OXBOW=/path/to/oxbow tools/verify.sh
 That's the whole lot: shader hygiene and `glslc`, a fresh universal build with no warnings,
 the bundle's architecture, plist and ad-hoc signature, a host's view of it through `oxbow`
 (required), every check at two rasters and again on the software renderer, the alpha check and
-Exposure's default on Arena's demo clips (required), the pipe, the negative controls, the
-mutants, the sweep for dead controls and the render cost. CI (`.github/workflows/ci.yml`)
+Exposure's default on Arena's demo clips (required), the pipe and a repeat-draw comparison, the
+negative controls, the mutants, the sweep for dead controls, the Arena presets and the render
+cost. CI (`.github/workflows/ci.yml`)
 builds on macOS and Windows and runs the checks that need no GL; this script is the
 verification. `CLAUDE.md` lists the checks one by one; `./build/bbtest --all` runs them all.
 

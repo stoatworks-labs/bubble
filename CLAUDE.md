@@ -25,7 +25,9 @@ composite's black-film and burst tests, or Exposure's default. The spec is
 - Install to Resolume: `cmake --install build` (into Arena's Extra Effects).
   Not from a shared session on this Mac while Arena is open: someone may be using it. v0.1.0
   was loaded into Arena 7.29.0 here over REST and through the win-lab gate (README, Status);
-  the Mac recipe is the session's macprobe pattern (resolume-arena-hub memory).
+  the Mac recipe is the session's macprobe pattern (resolume-arena-hub memory). v0.1.1 was
+  loaded into Arena 7.29 here, its five presets listed, recalled exactly and drawn as stills
+  over REST; v0.1.1 on Windows: WINDOWS_PENDING.
 - Render offline: `./build/bbtest --out /tmp/b.png --frames 600 --fps 60` (the defaults over
   the harness's card, ten seconds into the film's life)
 - A clip of your own: `--clip clip.rgba` (raw RGBA at `--size`, top row first)
@@ -34,7 +36,11 @@ composite's black-film and burst tests, or Exposure's default. The spec is
   (a standard control takes the host's 0..1; an option takes its name; anything unparseable,
   nan and inf included, is refused with exit 2). An event at a frame: `--at 30 "Pop=1"`.
 - A clip through it: `ffmpeg -nostdin -i in.mov -f rawvideo -pix_fmt rgba - | ./build/bbtest --pipe --size WxH | ffmpeg -f rawvideo -pix_fmt rgba -s WxH -r 30 -i - out.mp4`
-  (`--pipe` runs the film's clock at `--fps`, default 60; `--film N` renders N frames over the card)
+  (`--pipe` runs the film's clock at `--fps`, default 60; `--film N` renders N frames over the card;
+  both run with the governor off)
+- `--repeat N` draws every frame N times at the same host time, as Resolume does (preview,
+  output, thumbnails). `--worst` prints the wall ms of single frames (still, stirred, after a
+  0.1 s gap, the burst); try it with `BBTEST_RENDERER=software`.
 - `--stats` prints each frame's 99th-percentile output luminance and brightest channel
   (linear, from the float readback) on stderr, and the same pooled over every draining frame
   at the end.
@@ -48,8 +54,9 @@ composite's black-film and burst tests, or Exposure's default. The spec is
   outside external/ffgl, lipo, plist, ad-hoc signature, `oxbow probe` and `selftest` (required,
   by name: there is no default path, and no oxbow is a failure); every check at 1280x720 and
   320x180; every check again on Apple's software renderer at 320x180; `--offline`; the alpha
-  check and Exposure's default on Arena's clips; `--pipe` and `--set`'s refusals; the negative
-  controls; the mutants; the sweep, plain and `--bare`; the bench). `KEEP_BUILD=1` reuses
+  check and Exposure's default on Arena's clips; `--pipe` and `--set`'s refusals; `--film 30`
+  against `--film 30 --repeat 3`, byte for byte; the negative controls; the mutants; the sweep,
+  plain and `--bare`; the Arena presets; the bench). `KEEP_BUILD=1` reuses
   `build-verify/`. It needs Resolume Arena's demo clips in `/Applications/Resolume Arena/media`.
 - Every check at once: `./build/bbtest --all`. One at a time (`--size WxH`: that raster alone):
   - **No GL**: `--model` (IAPWS against its own Table 3, the plugin's n against the
@@ -67,22 +74,46 @@ composite's black-film and burst tests, or Exposure's default. The spec is
   - **The burst**: `--burst` (the hole against Taylor–Culick at 12, 300 and 2000 nm),
     `--refill` (Empty for Refill seconds, then a film equal to a fresh one; New Film).
   - **Host**: `--resize` (same aspect: bit-exact; aspect change: the field resampled),
-    `--alpha`, `--glstate`, `--robust` (a wild clip renders as its tamed copy; every control at
-    its ends is finite).
-- The checks can fail: `./build/bbtest --negative` (22 wrong models), `tools/mutate.sh`
-  (65 one-character mutants, arm64, 320x180, perl alarm at 600 s; `ONLY=n` runs one; set
-  TMPDIR first).
+    `--alpha` (the clip handed in premultiplied, as Resolume does), `--glstate` (three frames,
+    InitGL and DeInitGL, each under a host state of its own), `--robust` (a wild clip renders
+    as its tamed copy; every control at its ends is finite), `--governor` (a 0.1 s gap folds
+    into fewer, longer steps over the same film age; nothing folds when steps are cheap),
+    `--redraw` (every frame drawn three times at one host time against once, bit-exact),
+    `--construct` (the first constructor under 1 ms, no folder; the log made under a path with
+    a quote). 16 checks in all.
+  - The exact checks run with the governor off (`PluginHooks::governor`); `--governor` costs a
+    step through `forceStepMs` rather than this GPU's timer.
+- The checks can fail: `./build/bbtest --negative` (25 wrong models), `tools/mutate.sh`
+  (69 one-character mutants, GLSL 29 and C++ 40, arm64, 320x180, perl alarm at 600 s; `ONLY=n`
+  runs one; set TMPDIR first). The `inputModel` hook: 0 the plugin (premultiplied in and out),
+  1 the old code (read and written straight), 2 the clip's colour not weighted by alpha.
 - No dead controls: `python3 tools/sweep.py` (each control in a context where it acts;
   `--bare` drops the context).
 - Render cost: `./build/bbtest --bench` (720p and 1080p still and stirred, one 4K run).
+- Arena presets: `presets/arena.json` (hand-written, host 0..1, options by name) →
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`
+  writes `presets/arena/**.xml`, compiled in by `cmake/ArenaPresets.cmake`; commit both.
+  verify.sh's "Arena presets" step (`build . --check`) fails if the XML is stale, and skips
+  loudly without the kit (`ARENA_PRESETS_KIT`). `arena_presets.py harvest` re-reads the control
+  list from a running Arena into `presets/arena-schema.json`. AGENTS.md has the five presets
+  and their flash rates.
 - `BBTEST_RENDERER=software` runs any of it on Apple's software renderer.
 - Shared Mac: arm64 builds while iterating, no 4K loops, never kill a process you didn't start.
 
 ## Notes
 - **Two shaders a frame at most** (`Shaders.h`, three for `glslc`): advect (R32F ping-pong,
   one pass per 1/720 s step of film age, only while Swirl > 0 or the field is not zero), then
-  composite (the field by hand bilinear, the G table, black film, the burst's 48-tap arrival
-  march, the tint table, Exposure, the sRGB encode, the premultiplied Mix). Nothing is blended.
+  composite (the clip un-premultiplied, the field by hand bilinear, the G table, black film,
+  the burst's 48-tap arrival march, the tint table, Exposure, the sRGB encode, the
+  premultiplied Mix). Nothing is blended. Input and output are premultiplied, as in Resolume.
+- **The governor** (v0.1.1): the advection's GPU time from `GL_TIME_ELAPSED` (Apple's GL has
+  no timestamps: its counter has 0 bits), never waited on, and skipped while a host query is
+  running (they do not nest). Steps due that would cost over 6 ms run as fewer, longer steps
+  (at least 2) over the same film age. Never engages on this Mac's GPU.
+- **`GLState.h`** saves and restores program, draw/read framebuffers, renderbuffer, textures on
+  units 0–3, blend equation, pack/unpack buffers and store; InitGL and DeInitGL run under it.
+- The colour table is summed in the first InitGL, never the first frame; the constructor
+  stays under 1 ms and makes no folder.
 - **The thickness is never stored.** The grid holds d = ζ − y, where each point's film came
   from; h = A(τ) · G(ζ) with A computed in double on the CPU. At Swirl 0 the field stays 0.
 - **Time is whole microseconds of film age**, the sum of clamped host intervals; nothing reads
@@ -124,6 +155,9 @@ composite's black-film and burst tests, or Exposure's default. The spec is
   record and the page goes dark while deploys stay green). `.github/workflows/deploy.yml`
   redeploys it on every push to main, so pushing any branch here can reach production; by
   hand: `cf-run npx wrangler deploy`.
+- The wasm leaves out `ArenaPresets.cpp` (with the registration file: `build-wasm.sh` and
+  `check_shaders.py` both list it), and the constructor's install call and the governor's
+  timer queries are compiled out under `__EMSCRIPTEN__`: the page runs ungoverned.
 - **`demo/bubble-core.{js,wasm}` is the plugin's C++, compiled and committed.** After ANY
   change under `source/` (the generated `StoatworksAbout*.h` included), `data/` or
   `cmake/CieTables.cmake`, run `demo/tools/build-wasm.sh` (emscripten's `em++`, and cmake for

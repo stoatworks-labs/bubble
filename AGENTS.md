@@ -6,14 +6,16 @@ burst and refill phases), the advection (`Shaders.cpp`: advect, `sinCosPi`, `mul
 composite's black-film and burst tests, or Exposure's default. `CLAUDE.md` has the commands;
 the spec is `~/Projects/resolume/specs/SPEC-bubble.md`, written before any code and kept in step
 with this repo (no As-built section: where the build departed from the first draft, the spec
-was changed, and the changes are listed below). Everything here is as of 2026-11-17.
+was changed, and the changes are listed below). Everything here is as of 2026-11-17, except
+where it says v0.1.1 (2026-12-05; its own section is [v0.1.1](#v011-2026-12-05)).
 
 ## The idea
 
 **A soap film is a sheet of water a few hundred nanometres thick; light reflected from its two
 faces interferes, so its colour is its thickness; gravity drains it from the top; under 30 nm
 it jumps to black film, and then it bursts.** The picture is the clip, as the scene the film
-reflects, tinted by the film: out = Exposure · tint(h, θ) ⊙ clip_lin · α. The tint is the Airy
+reflects, tinted by the film: out = Exposure · tint(h, θ) ⊙ clip_lin · α, where clip_lin is
+the clip's straight colour, un-premultiplied from what the host hands over (v0.1.1). The tint is the Airy
 reflectance of water (IAPWS R9-97 at 20 °C) for s and p, summed over the tabulated CIE 1931 2°
 functions under D65 at 1 nm and white-balanced on D65. The thickness is Monier et al.'s
 self-similar drainage law h = A(τ) · G(y), closed form in drainage time, so the film is frame-rate
@@ -53,6 +55,9 @@ channel).
   empty (black) for Refill seconds, then a new film (generation + 1).
 - **Output alpha = mix(α, 1, Mix)**, the clip reflected premultiplied (as lithophane): a
   transparent part of the clip reflects nothing. At Mix 1 the film and its black are opaque.
+  From v0.1.1 the input is read as premultiplied (Resolume's), un-premultiplied, linearised and
+  weighted by α once; Mix is the premultiplied blend src · (1 − m) + film · m; a tamed clip's
+  colour is capped at α.
 - **Defaults.** Thickness 1.5 µm, Drainage 4 ×, Swirl 3 mm/s, Common, Burst 0.6, Slow Motion
   100 ×, Refill 1 s, Angle 0°: chosen (the law then bursts the film at 30.3 s of age, computed
   from the closed form). **Exposure 86.2515 from Resolume's 33 demo clips** (below).
@@ -158,7 +163,8 @@ and at 320 × 180 on Apple's software renderer (README's Status has every number
 - **The burst** (`--burst`, `--refill`): the hole is the predicted disc to the pixel at 12, 300
   and 2000 nm; empty for exactly the span + Refill; the new film and New Film bit-exact against
   fresh instances.
-- **Host** (`--resize`, `--alpha`, `--glstate`, `--robust`, `--pipe`): see README.
+- **Host** (`--resize`, `--alpha`, `--glstate`, `--robust`, `--pipe`, and from v0.1.1
+  `--governor`, `--redraw`, `--construct`): see README.
 - **Exposure's default** on the demo clips, and white under transparent pixels on two of them.
 
 **Chosen or assumed, not measured:**
@@ -194,7 +200,7 @@ and at 320 × 180 on Apple's software renderer (README's Status has every number
 
 ## The negative controls and mutants
 
-`bbtest --negative`: 22 wrong models, each must make its check fail; all 22 are caught.
+`bbtest --negative`: 25 wrong models, each must make its check fail; all 25 are caught.
 
 | check | wrong models |
 | --- | --- |
@@ -208,12 +214,15 @@ and at 320 × 180 on Apple's software renderer (README's Status has every number
 | resize | a new raster restarts the film |
 | burst | 1/u ∝ h, not √h (equal at 300 nm only) |
 | refill | New Film ignored |
-| alpha | the clip's alpha passed through; the clip's straight colour reflected |
+| alpha | the clip's alpha passed through; the clip read and written as straight colour (0.1.0's); the clip's colour not weighted by alpha |
 | glstate | the host's GL state not put back |
 | robust | the clip's NaN and range not tamed |
+| redraw | a fixed 1/60 s a draw, whatever the host's clock |
+| governor | no governor: every step that is due runs, whatever it costs (0.1.0) |
 
-`tools/mutate.sh`: 65 one-character mutants of the shipped GLSL (27) and C++ (38), each naming
-the check that must fail; 65 caught. Two survived the first run and are now caught by checks
+`tools/mutate.sh`: 69 one-character mutants of the shipped GLSL (29) and C++ (40), each naming
+the check that must fail; 69 caught (v0.1.1 added two for the premultiplied input, one for the
+governor's budget and one for the GL state's texture save). Two survived the first run and are now caught by checks
 added for them (the sine's cubic term by `--swirl`'s one step; the G table's row split at 0.6
 by `--black`'s film rows, 36× its tolerance); one was equivalent and was replaced (above).
 
@@ -232,8 +241,8 @@ by `--black`'s film rows, 36× its tolerance); one was equivalent and was replac
 10 fps unless noted): Black Film at Drainage 10 (black film needs to exist), Slow Motion with
 Burst 0 and Refill with Pop and Slow Motion 1 (5 frames: they act only once there is a burst),
 New Film pressed at frame 30. `--bare` (no context, 60 frames) finds **Slow Motion and Refill
-dead**: the default film does not burst until 30.3 s, beyond a 6 s sweep. That is the expected
-answer, not a defect.
+barely alive** (mean delta 0.0001 in v0.1.1's run; v0.1.0's called them dead): the default film
+does not burst until 30.3 s, beyond a 6 s sweep. That is the expected answer, not a defect.
 
 ## The browser demo (2026-11-18)
 
@@ -273,7 +282,7 @@ route: the zone is at Cloudflare's 100 custom domains, so `bubble-demo` needs a 
   GLSL piece character for character, the order AssembleVertex()/Assemble() join them and
   InitGL's stage table; every uniform each pass declares set by the setter its GLSL type takes,
   arrays included, and nothing undeclared set (advect 7, composite 32); and the hashes of every
-  input the .wasm was built from (`demo/wasm/inputs.sha256`, 37 files). Any change under
+  input the .wasm was built from (`demo/wasm/inputs.sha256`, 38 files from v0.1.1). Any change under
   `source/`, `data/` or `cmake/CieTables.cmake` needs `demo/tools/build-wasm.sh` rerun and its
   outputs committed.
 - **Compared with bbtest, once (2026-11-18), by `demo/tools/crosscheck.py`** (in the repo;
@@ -335,10 +344,12 @@ route: the zone is at Cloudflare's 100 custom domains, so `bubble-demo` needs a 
   the browser's GPU, not the Mac's driver; no threads, no fused multiply-add, musl's libm; the
   host clock is the page's, Restart is a jump back (no time passes), a frame is a display
   refresh; the raster is the page's; the input is unpadded with the viewport at the origin and
-  the output an 8-bit canvas; the kit uploads premultiplied colour where the plugin expects
-  straight, so the kit's alpha clip is left out; the crosscheck ran once, on one GPU; Pop and
-  New Film are buttons and the About block is off the panel; nothing is measured, and the
-  plugin has never been in Resolume.
+  the output an 8-bit canvas; the kit uploads premultiplied colour, which from v0.1.1 is what
+  the plugin expects (v0.1.0 read it as straight, which is why the kit's alpha clip was left
+  out; it is still left out, and could now come back); the crosscheck ran once, on one GPU, on
+  v0.1.0; Pop and New Film are buttons and the About block is off the panel; no stirring
+  governor (WebGL2 has no GL_TIME_ELAPSED without an extension, so every step that is due runs,
+  under the 0.1 s cap); nothing is measured.
 - **Traps hit**: the SDK's FFGLFBO allocates the grid's R32F buffers as
   `glTexImage2D(..., GL_R32F, ..., GL_RGBA, GL_FLOAT, NULL)`, which desktop GL takes and
   WebGL2 refuses (INVALID_OPERATION: ES pairs R32F with GL_RED only), leaving the framebuffer
@@ -350,6 +361,16 @@ route: the zone is at Cloudflare's 100 custom domains, so `bubble-demo` needs a 
   WebGL2" even for a WebAssembly demo (kit text, left alone).
 
 ## In Resolume (2026-11-18, the release)
+
+- **v0.1.1 (2026-12-05), macOS, Arena 7.29**: loaded over its REST API; all five presets listed
+  in Resolume's menu and each recalled exactly (`arena_presets.py check`), and each drawn there
+  as a still on a test picture (`arena_presets.py shots`; contact sheet in the sweep's scratch).
+  None was checked moving, and nothing else was re-measured in Arena: the premultiplied input,
+  the GL state and the governor are proven by the harness against what Arena does, not watched
+  in Arena.
+- **v0.1.1, Windows**: WINDOWS_PENDING.
+
+v0.1.0, below:
 
 - **macOS, Arena 7.29.0 on the M4 Max**, the CI's universal bundle from 50fc8d4 (the plugin's
   source is unchanged to the tag), driven over Arena's REST API on 8080 and read off the
@@ -380,6 +401,77 @@ route: the zone is at Cloudflare's 100 custom domains, so `bubble-demo` needs a 
   the guide and the README say so; whether the empty time should start when the hole has
   crossed is open question 10.
 
+## v0.1.1 (2026-12-05)
+
+The fleet's Arena sweep. The code commit's message is the authoritative list; in short:
+
+- **Premultiplied in and out.** Resolume hands an effect premultiplied colour (fleet fact 3);
+  v0.1.0 read it as straight. The composite now un-premultiplies, linearises and weights by α
+  once; Mix is src · (1 − m) + film · m; a tamed clip's colour is capped at α. Soft edges were
+  far too dark (`--alpha`: Mix 1's colour 537× its tolerance, Mix 0.5 off by 0.077; now 0.001×
+  and 3e-8). Opaque clips are unchanged. The harness hook `premultiply` became `inputModel`
+  (0 the plugin, premultiplied in and out; 1 the old code, read and written straight; 2 the
+  clip's colour not weighted by α), and `tools/clips.py` premultiplies every decoded clip
+  before the pipe, as Arena would hand it.
+- **GL state.** `GLState.h` saves and restores the program, draw and read framebuffers,
+  renderbuffer, the 2D textures on units 0–3, the blend equation, the pack buffer and pack
+  store, and InitGL and DeInitGL run under it too. `--glstate` (rewritten: three frames with
+  24 advection steps, then InitGL and DeInitGL, each under a host state of its own) found 18
+  things not put back and 1 from InitGL; now 0.
+- **The advection governor.** One step's GPU time from `GL_TIME_ELAPSED` (two queries, read
+  only once available, never waited on; up at once, down gently); steps due that would cost
+  more than 6 ms (`kAdvectBudgetMs`) run as fewer, longer steps, at least 2, over the same span
+  of film age, each with its coefficients at its own midpoint. A 0.1 s gap at a step costed at
+  0.25 ms ran 72 steps and now runs 24; on Apple's software renderer at 320 × 180 the worst
+  frame after a gap went from 6235 to 553 ms (`--worst`). It never folds on this Mac's GPU (a
+  step is 0.03–0.04 ms).
+- **The colour table in the first InitGL**, not the first frame. **Diag** makes its log folder
+  with mkdir(2), one component at a time, not a shell (a quote in the path stopped it); the
+  constructor opens no log, except that the preset installer's one line inside Resolume opens
+  it (idempotent).
+- **Harness**: `bbtest --governor`, `--redraw` (every frame drawn three times at one host time
+  against once, bit-exact, through a Pop, the empty frame and a new film), `--construct` (the
+  first constructor under 1 ms and making no folder; InitGL makes the log under a path with a
+  quote), `--repeat N` (draw every frame N times, as Resolume does) and `--worst` (wall ms of
+  single frames: still, stirred, after a 0.1 s gap, the burst). The exact checks and `--pipe`
+  run with the governor off (hook `governor`; `forceStepMs` stands in for the GPU's timer in
+  `--governor`): with it on, `--pipe` depended on the machine's load, and Exposure's default
+  measurement drifted at 10 fps. `verify.sh` compares `--film 30` with `--film 30 --repeat 3`
+  byte for byte. 16 checks, 25 wrong models, 69 mutants (GLSL 29, C++ 40).
+- **Traps hit**: Apple's GL has no timestamps (its timestamp counter has 0 bits),
+  so the timer is `GL_TIME_ELAPSED`, and those queries do not nest: the plugin checks
+  `GL_CURRENT_QUERY` and leaves the frame untimed while a host query is running. The demo has
+  no timer queries (WebGL2 needs an extension), so the queries are compiled out under
+  `__EMSCRIPTEN__` and the page runs ungoverned.
+- **The demo**: shaders.js and the .wasm rebuilt; `demo/tools/build-wasm.sh` and
+  `check_shaders.py` leave out `ArenaPresets.cpp` with the registration file, and the install
+  call in the constructor is guarded under `__EMSCRIPTEN__`.
+
+### Arena presets
+
+Five, Arena-only (there is no Preset control): Endless Film, Fast Colours, Bubble Cycle,
+Grazing Light, Slow Pop. They keep Exposure (it is set to the clip), Mix and Arena's Opacity;
+Pop and New Film are events, which a preset cannot store. Each burst-and-refill cycle is one
+full-field flash, and per area the same: the defaults cycle at 0.031 Hz (one per 32.5 s),
+Bubble Cycle 0.030 Hz, Slow Pop 0.0295 Hz, the other three never burst; the worst user settings
+reach about 5.5 Hz, so the photosensitivity warning stays (the sweep's `st-*.txt`).
+
+- `presets/arena.json` is written by hand, in the host's 0..1 (options by NAME, looked up in
+  `presets/arena-schema.json`, never by position). Edit it, then run
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`,
+  which writes `presets/arena/**.xml`. `cmake/ArenaPresets.cmake`
+  (`arena_presets_embed(bubble_core … BB01)`) compiles that in, so commit both: the build
+  needs nothing but CMake.
+- verify.sh's "Arena presets" step runs the kit's `build . --check` and fails if the XML is
+  stale; it is skipped loudly when the kit is missing (`ARENA_PRESETS_KIT` overrides the path).
+- `arena_presets.py harvest` re-reads the control list from a running Arena into
+  `presets/arena-schema.json`.
+- `source/ArenaPresets.{h,cpp}` is the fleet kit's installer, vendored: on the first
+  constructor in Resolume (once per process, only in Arena or Avenue) it writes the presets
+  into `Documents/Resolume Arena/Presets/Video Effects/SW Bubble/` under a ledger keyed by
+  BB01, replacing only a preset it wrote and nobody edited. `STOATWORKS_ARENA_PRESETS=off`
+  stops it.
+
 ## Open questions
 
 1. **CC BY-SA 4.0** (settled for v0.1.0, above). The CIE tables are compiled into the binary
@@ -400,8 +492,9 @@ route: the zone is at Cloudflare's 100 custom domains, so `bubble-demo` needs a 
    estimate would be tighter. With the one-step check holding the velocity to float, is the
    bound good enough as it is?
 7. **Slow Motion 100** by default: real time puts the whole burst inside one frame at 60 fps.
-8. **Resolume's alpha**: the plugin treats the clip's colour as straight; whether Resolume hands
-   an effect premultiplied colour has not been checked.
+8. **Resolume's alpha** (settled in v0.1.1): Resolume hands an effect premultiplied colour and
+   reads its output premultiplied (the fleet's measurement in Arena 7.29), and the plugin now
+   reads it so. v0.1.0 read it as straight and reflected soft edges far too dark.
 9. **The stirring's speed bound**: the build's root-sum-square form leaves the flow up to
    1/√2 slower than Swirl says; the draft's max form is tight per mode. Change it back?
 10. **The burst's empty time.** The burst phase lasts the time the hole would take through 4 um
