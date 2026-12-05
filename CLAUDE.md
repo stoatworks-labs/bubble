@@ -27,7 +27,7 @@ composite's black-film and burst tests, or Exposure's default. The spec is
   was loaded into Arena 7.29.0 here over REST and through the win-lab gate (README, Status);
   the Mac recipe is the session's macprobe pattern (resolume-arena-hub memory). v0.1.1 was
   loaded into Arena 7.29 here, its five presets listed, recalled exactly and drawn as stills
-  over REST; v0.1.1 on Windows: WINDOWS_PENDING.
+  over REST; v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none (1 skipped).
 - Render offline: `./build/bbtest --out /tmp/b.png --frames 600 --fps 60` (the defaults over
   the harness's card, ten seconds into the film's life)
 - A clip of your own: `--clip clip.rgba` (raw RGBA at `--size`, top row first)

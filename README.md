@@ -151,7 +151,7 @@ the [photosensitivity note](#video) above stands.
 Windows and on macOS (below), over still pictures: never a moving clip, never in a show. v0.1.1
 has been loaded into Arena 7.29 on macOS, where every preset in Resolume's menu was listed and
 recalled exactly through Arena's REST API and drawn as a still on a test picture (never watched
-moving). v0.1.1 on Windows: WINDOWS_PENDING. The macOS build is Developer ID-signed and
+moving). v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none (1 skipped). The macOS build is Developer ID-signed and
 notarised. There's a [user guide](docs/USER-GUIDE.md), a [browser demo](#browser-demo) and
 [five presets in Resolume's menu](#presets-in-resolumes-preset-menu), but no OpenFX port.
 
@@ -171,7 +171,7 @@ film there faster than down into the thick film below.</sub>
   all five presets were listed in Resolume's menu and each recalled exactly, and each was drawn
   there as a still on a test picture. Nothing else was re-checked in Arena for v0.1.1: the fixes
   are the harness's (below).
-- **v0.1.1, Windows**: WINDOWS_PENDING.
+- **v0.1.1, Windows**: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none (1 skipped).
 - **v0.1.0, Windows: Arena 7.27.1 on win-lab, software rendering (Mesa llvmpipe, no GPU)**, the
   release workflow's x64 DLL from a dispatched build of 50fc8d4 (the plugin's source is
   unchanged from there to the tag), through the fleet's Arena gate on 18 November 2026:

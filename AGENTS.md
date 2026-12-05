@@ -368,7 +368,7 @@ route: the zone is at Cloudflare's 100 custom domains, so `bubble-demo` needs a 
   None was checked moving, and nothing else was re-measured in Arena: the premultiplied input,
   the GL state and the governor are proven by the harness against what Arena does, not watched
   in Arena.
-- **v0.1.1, Windows**: WINDOWS_PENDING.
+- **v0.1.1, Windows**: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none (1 skipped).
 
 v0.1.0, below:
 

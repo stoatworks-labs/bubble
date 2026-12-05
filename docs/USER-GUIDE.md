@@ -48,7 +48,7 @@ Rendered by the offline harness rather than captured from Resolume.*
 > through Resolume's own API, and a new film at the defaults burst **30.3 s** in on Arena's
 > clock, as the drainage law says. v0.1.1 has been loaded into Arena 7.29 on the Mac, where
 > its five presets were listed in Resolume's menu, each recalled exactly through Resolume's
-> API and drawn as a still on a test picture. v0.1.1 on Windows: WINDOWS_PENDING. It hasn't
+> API and drawn as a still on a test picture. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none (1 skipped). It hasn't
 > been used on a moving clip in Resolume or in a show.
 > It has **never been compared with a real soap film**, and the stirring and every default but
 > Exposure are **chosen** (see [Known limits](#known-limits)). **Try it on a spare layer first**,
@@ -341,7 +341,7 @@ real GPU it never engages.
 
 - **Tested in Resolume only over still pictures**: v0.1.0 in Arena 7.29.0 on an Apple Silicon
   Mac and Arena 7.27.1 on Windows in a virtual machine with no GPU; v0.1.1 in Arena 7.29 on the
-  Mac, its presets listed, recalled and drawn as stills (v0.1.1 on Windows: WINDOWS_PENDING).
+  Mac, its presets listed, recalled and drawn as stills (v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 5 presets exactly; the gate passed 9 checks and failed none (1 skipped)).
   Never over a moving clip in Resolume, never in a show. v0.1.1's fixes were checked by the
   offline harness, not watched in Resolume.
 - **It has never been compared with a real soap film.** Every check is against the published
